@@ -1,11 +1,52 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { Prisma, FinancialYearStatus, PayrollStatus } from "@prisma/client";
 
 // ---------- Config ----------
-const FULL_DAY_HOURS = 8;
-const HALF_DAY_MIN_HOURS = 4;
-const STANDARD_MONTHLY_WORKING_DAYS = 22;
+interface AttendanceConfig {
+  halfDayMinHours: number;             // from attendance_cut_off
+  fullDayHours: number;                // from overtime_cut_off
+  standardMonthlyWorkingDays: number;  // from working_days
+}
+
+async function loadConfigForMonth(
+  companyId: string,
+  monthStart: Date
+): Promise<AttendanceConfig | null> {
+  const fy = await prisma.financial_year.findFirst({
+    where: {
+      company_id: companyId,
+      status: FinancialYearStatus.ACTIVE,
+      start_date: { lte: monthStart },
+      end_date: { gte: monthStart },
+    },
+    select: { uid: true },
+  });
+
+  if (!fy) return null;
+
+  const config = await prisma.payroll_configuration.findFirst({
+    where: {
+      company_id: companyId,
+      financial_year_id: fy.uid,
+      status: PayrollStatus.ACTIVE,
+    },
+    select: {
+      working_days: true,
+      attendance_cut_off: true,
+      overtime_cut_off: true,
+    },
+  });
+
+  if (!config) return null;
+  if (config.overtime_cut_off === null) return null;
+
+  return {
+    halfDayMinHours: Number(config.attendance_cut_off),
+    fullDayHours: Number(config.overtime_cut_off),
+    standardMonthlyWorkingDays: Number(config.working_days),
+  };
+}
 
 // ---------- Helpers ----------
 
@@ -36,18 +77,21 @@ function round2(n: number): number {
   return Number(n.toFixed(2));
 }
 
-function classifyByHours(hours: number): {
+function classifyByHours(
+  hours: number,
+  config: AttendanceConfig
+): {
   workingDay: number;
   isAbsent: boolean;
   overtime: number;
 } {
-  if (hours < HALF_DAY_MIN_HOURS) {
+  if (hours < config.halfDayMinHours) {
     return { workingDay: 0, isAbsent: true, overtime: 0 };
   }
-  if (hours < FULL_DAY_HOURS) {
+  if (hours < config.fullDayHours) {
     return { workingDay: 0.5, isAbsent: false, overtime: 0 };
   }
-  const diff = round2(hours - FULL_DAY_HOURS);
+  const diff = round2(hours - config.fullDayHours);
   const overtime = diff >= 1 ? diff : 0;
   return {
     workingDay: 1,
@@ -174,6 +218,7 @@ async function handleMonthlySummary(req: NextRequest) {
           email: true,
           role: true,
           roleId: true,
+          company_id: true,
           rbacRole: {
             select: { id: true, name: true, type: true },
           },
@@ -211,9 +256,32 @@ async function handleMonthlySummary(req: NextRequest) {
         }
       }
 
+      // ---- Cache config per company for this month ----
+      const configCache = new Map<string, AttendanceConfig | null>();
+
       for (const empId of eligibleEmpIds) {
         let rowsToProcess: { id: number }[] = [];
         try {
+          const emp = employeeMap.get(empId)!;
+          const companyId = emp.company_id;
+
+          if (!companyId) {
+            throw new Error(`Employee ${empId} has no company_id`);
+          }
+
+          // Load (or reuse) config for this company
+          let config = configCache.get(companyId);
+          if (config === undefined) {
+            config = await loadConfigForMonth(companyId, monthStart);
+            configCache.set(companyId, config);
+          }
+
+          if (!config) {
+            throw new Error(
+              `No active payroll_configuration for company ${companyId} in ${year}-${month}`
+            );
+          }
+
           // ---- Attendance rows for this employee in this month ----
           const attendanceRows = await prisma.attendance.findMany({
             where: {
@@ -341,7 +409,10 @@ async function handleMonthlySummary(req: NextRequest) {
               dayHours = round2(dayHours);
 
               // "now if the day is a weekend then also its count as weekdays logic."
-              const { workingDay, isAbsent, overtime } = classifyByHours(dayHours);
+              const { workingDay, isAbsent, overtime } = classifyByHours(
+                dayHours,
+                config
+              );
               if (isAbsent) {
                 daysAbsent = round2(daysAbsent + 1);
               } else {
@@ -421,11 +492,13 @@ async function handleMonthlySummary(req: NextRequest) {
 
           // "Then its check if the days_worked if grater than 22 then its count that as overtime, like if its half day then 4 added to overtime, if full day 8 added to overtime (eg: 22.5 marked as half day, 23 marked as full day)."
           let totalOvertimeHours = dailyOvertimeHours;
-          if (daysWorked > STANDARD_MONTHLY_WORKING_DAYS) {
-            const extraDays = round2(daysWorked - STANDARD_MONTHLY_WORKING_DAYS);
-            const extraOvertime = round2(extraDays * FULL_DAY_HOURS);
+          if (daysWorked > config.standardMonthlyWorkingDays) {
+            const extraDays = round2(
+              daysWorked - config.standardMonthlyWorkingDays
+            );
+            const extraOvertime = round2(extraDays * config.fullDayHours);
             totalOvertimeHours = round2(totalOvertimeHours + extraOvertime);
-            daysWorked = STANDARD_MONTHLY_WORKING_DAYS;
+            daysWorked = config.standardMonthlyWorkingDays;
           }
 
           // Upsert monthly_summary (single month record per employee, updates data as attendance changes)
