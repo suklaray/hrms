@@ -37,6 +37,7 @@ model company {
   updatedAt       DateTime         @updatedAt
   payroll_periods payroll_period[]
   roles           Role[]
+  calendar        calendar[]
 }
 
 enum PayrollCurrency {
@@ -127,7 +128,7 @@ model financial_year {
   payroll_configurations payroll_configuration[]
   payroll_periods        payroll_period[]
   employee_salary_structures employee_salary_structure[]
-
+  calendar calendar[]
   @@index([company_id])
   @@index([company_id, status])
 }
@@ -202,10 +203,12 @@ model attendance {
   total_hours       Decimal?
   date              DateTime?                     @default(now())
   created_at        DateTime?                     @default(now())
+  calendar_id       Int?
   attendance_status attendance_attendance_status? @default(Absent)
   status            Status                        @default(PENDING)
   user              users                         @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
   regularizations   attendance_regularization[]
+  calendar          calendar? @relation(fields: [calendar_id], references: [id], onDelete: SetNull)
 }
 
 model MonthlySummary {
@@ -229,7 +232,76 @@ model MonthlySummary {
   @@index([empid])
   @@map("monthly_summary")
 }
+model calendar_month {
+  id              Int      @id @default(autoincrement())
+  uid             String   @unique @default(cuid())
 
+  month           Int
+  quarter         Int
+
+  calendar_dates  calendar_date[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([month, quarter])
+  @@index([month])
+  @@index([quarter])
+  @@map("calendar_month")
+}
+model calendar_date {
+  id                Int      @id @default(autoincrement())
+  uid               String   @unique @default(cuid())
+
+  date              DateTime @unique @db.Date
+  day               Int
+  weekday           Int
+  weekday_name      String
+  week_of_year      Int
+  is_weekend        Boolean
+
+  calendar_month_id Int
+  calendar_month    calendar_month @relation(fields: [calendar_month_id], references: [id], onDelete: Restrict)
+
+  calendar_rows     calendar[]
+
+  createdAt         DateTime @default(now())
+
+  @@index([calendar_month_id])
+  @@index([is_weekend])
+  @@index([week_of_year])
+  @@map("calendar_date")
+}
+model calendar {
+  id                Int      @id @default(autoincrement())
+  uid               String   @unique @default(cuid())
+
+  company_id        String
+  company           company  @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  calendar_date_id  Int
+  calendar_date     calendar_date @relation(fields: [calendar_date_id], references: [id], onDelete: Restrict)
+
+  year              Int
+
+  financial_year_id String?
+  financial_year    financial_year? @relation(fields: [financial_year_id], references: [uid], onDelete: SetNull)
+
+  event_id          Int?
+  event             calendar_events? @relation(fields: [event_id], references: [id], onDelete: SetNull)
+
+  attendance        attendance[]
+  leave_requests    leave_requests[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([company_id, calendar_date_id])
+  @@index([company_id, year, calendar_date_id])
+  @@index([company_id, financial_year_id])
+  @@index([event_id])
+  @@map("calendar")
+}
 // ─── Audit System ──────────────────────────────────────────────────────────────
 
 enum AuditStatus {
@@ -461,8 +533,10 @@ model leave_requests {
   status           leave_requests_status? @default(Pending)
   resoan_to_reject String?                @db.VarChar(255)
   reason_to_cancel String?                @db.VarChar(255)
+  calendar_id      Int?
   users            users                  @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
   leave_types      leave_types?           @relation(fields: [leave_type_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  calendar         calendar? @relation(fields: [calendar_id], references: [id], onDelete: SetNull)
 
   @@index([empid])
   @@index([leave_type_id])
@@ -660,7 +734,7 @@ model calendar_events {
   created_by  String
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
-
+  calendar_day calendar[]
   visibility visible_to[]
 }
 model visible_to{
