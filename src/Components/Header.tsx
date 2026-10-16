@@ -495,9 +495,9 @@ const Header = ({ user: propUser }: any = {}) => {
                 <div className="text-sm text-gray-500 mb-2">
                   {notifications.length} notification{notifications.length > 1 ? 's' : ''} • SSE: {sseConnected ? 'Connected' : 'Disconnected'}
                 </div>
-                {notifications.map((n) => (
+                {notifications.map((n,index) => (
                   <div
-                    key={n.id}
+                    key={n.id ?? `notification-${index}-${n.timestamp ?? Date.now()}`}
                     className={`p-4 rounded-lg border ${n.bgColor} ${n.borderColor} text-white`}
                   >
                     <div className="flex justify-between items-start mb-2">
