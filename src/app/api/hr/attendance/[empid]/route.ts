@@ -6,107 +6,334 @@ import cookie from "cookie";
 import { checkPermission } from "@/lib/rbac";
 import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
 
-const isValidCheckout = (dt: any) => {
-  if (!dt) return false;
-  const d = new Date(dt);
-  return !isNaN(d.getTime()) && d.getFullYear() > 1971;
+type DayRow = {
+  date: string;
+  isoDate: string;
+  day_type: "Weekend" | "Weekday";
+  is_weekend: boolean;
+  attendance_status:
+    | "Present"
+    | "Absent"
+    | "AutoCheckout"
+    | "Holiday"
+    | "Weekend";
+  check_in: Date | null;
+  last_check_in: Date | null;
+  check_out: Date | null;
+  total_hours: string;
+  login_status: "Logged In" | "Logged Out" | "Not Logged In";
+  event: {
+    id: number;
+    title: string;
+    description: string | null;
+    event_type: string;
+    applies: boolean;
+  } | null;
+  regularization: any | null;
 };
 
-const calculateTotalWorkingHours = (sessions: any, dateKey: string) => {
-  let totalSeconds = 0;
-  const now = new Date();
-  const today = new Date().toISOString().split("T")[0];
-  const isToday = dateKey === today;
+// ─── Date Helpers ─────────────────────────────────────────────
 
-  const validSessions = (sessions as any[]).filter((s) => s.check_in);
-  validSessions.sort((a, b) => new Date(a.check_in).getTime() - new Date(b.check_in).getTime());
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
-  for (let i = 0; i < validSessions.length; i++) {
-    const checkInTime = new Date(validSessions[i].check_in);
-    if (isValidCheckout(validSessions[i].check_out)) {
-      const checkOutTime = new Date(validSessions[i].check_out);
-      totalSeconds += (checkOutTime.getTime() - checkInTime.getTime()) / 1000;
-    } else if (isToday) {
-      totalSeconds += (now.getTime() - checkInTime.getTime()) / 1000;
-    }
+function toUTCDate(d: Date): Date {
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+  );
+}
+
+function addDays(d: Date, n: number): Date {
+  const result = new Date(d);
+  result.setUTCDate(result.getUTCDate() + n);
+  return result;
+}
+
+function todayIST(): Date {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  return toUTCDate(istNow);
+}
+
+function istDateKey(d: Date): string {
+  const istDate = new Date(d.getTime() + IST_OFFSET_MS);
+  return istDate.toISOString().split("T")[0];
+}
+
+function isValidCheckout(dt: unknown): boolean {
+  if (!dt) return false;
+
+  const d = new Date(dt as string | number | Date);
+
+  return !Number.isNaN(d.getTime()) && d.getFullYear() > 1971;
+}
+
+function formatHours(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  const seconds = safeSeconds % 60;
+
+  return `${hours.toString().padStart(2, "0")}:${minutes
+    .toString()
+    .padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+}
+
+function getLoginStatus(
+  sessions: Array<{ check_in: Date | null; check_out: Date | null }>
+): "Logged In" | "Logged Out" | "Not Logged In" {
+  if (sessions.length === 0) {
+    return "Not Logged In";
   }
 
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = Math.floor(totalSeconds % 60);
+  const hasCheckIn = sessions.some((s) => s.check_in !== null);
 
-  return {
-    totalSeconds,
-    formatted: `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`,
-  };
-};
+  if (!hasCheckIn) {
+    return "Not Logged In";
+  }
 
-const calculateAttendanceStatus = (total: number) =>
-  total >= 14400 ? "Present" : "Absent";
+  const allCheckedOut = sessions
+    .filter((s) => s.check_in !== null)
+    .every((s) => isValidCheckout(s.check_out));
 
-const getLoginStatus = (sessions: any[]) => {
-  const hasCheckIn = sessions.some((s) => s.check_in);
-  const hasValidCheckOut = sessions.every((s) => isValidCheckout(s.check_out));
+  return allCheckedOut ? "Logged Out" : "Logged In";
+}
 
-  if (hasCheckIn && hasValidCheckOut) return "Logged Out";
-  if (hasCheckIn && !hasValidCheckOut) return "Logged In";
-  return "Not Logged In";
-};
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ empid: string }> }
+) {
+  // ─── Route parameters ───────────────────────────────────────
 
-export async function GET(req: NextRequest, context?: { params?: Promise<any> }) {
-  const params = await context?.params;
+  const params = await context.params;
   const empid = params?.empid;
+
   const searchParams = req.nextUrl.searchParams;
-  const month = searchParams.get("month");
-  const year = searchParams.get("year");
+  const monthParam = searchParams.get("month");
+  const yearParam = searchParams.get("year");
+
+  if (!empid) {
+    return NextResponse.json(
+      { error: "empid is required" },
+      { status: 400 }
+    );
+  }
+
+  // ─── Authentication ─────────────────────────────────────────
 
   const cookies = cookie.parse(req.headers.get("cookie") || "");
   const token = cookies.token || req.cookies.get("token")?.value;
-  if (!token) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+
+  if (!token) {
+    return NextResponse.json(
+      { message: "Unauthorized" },
+      { status: 401 }
+    );
+  }
 
   let decoded: any;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET as string);
+    if (!process.env.JWT_SECRET) {
+      throw new Error("JWT_SECRET is not configured");
+    }
+
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-  }
-
-  const hasAccess = await checkPermission(decoded, PERMISSION_KEYS.ATTENDANCE_VIEW);
-  if (!hasAccess) {
-    return NextResponse.json({ message: "Unauthorized: insufficient permissions" }, { status: 403 });
-  }
-  const canReviewRegularization = await checkPermission(
-    decoded,
-    PERMISSION_KEYS.ATTENDANCE_REGULARIZE_APPROVE
-  );
-
-  if (!empid) {
-    return NextResponse.json({ error: "empid is required" }, { status: 400 });
+    return NextResponse.json(
+      { message: "Unauthorized" },
+      { status: 401 }
+    );
   }
 
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const hasAccess = await checkPermission(
+      decoded,
+      PERMISSION_KEYS.ATTENDANCE_VIEW
+    );
 
-    const selectedMonth = month ? parseInt(month) - 1 : new Date().getMonth();
-    const selectedYear = year ? parseInt(year) : new Date().getFullYear();
+    if (!hasAccess) {
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 }
+      );
+    }
 
-    const startOfMonth = new Date(selectedYear, selectedMonth, 1);
-    const endOfMonth = new Date(selectedYear, selectedMonth + 1, 0, 23, 59, 59, 999);
+    const canReviewRegularization = await checkPermission(
+      decoded,
+      PERMISSION_KEYS.ATTENDANCE_REGULARIZE_APPROVE
+    );
 
-    const rows = await prisma.attendance.findMany({
-      where: {
-        empid,
-        date: { gte: startOfMonth, lt: endOfMonth },
+    // ─── Determine selected month and year ────────────────────
+
+    const todayUTC = todayIST();
+    const todayKey = todayUTC.toISOString().split("T")[0];
+
+    const istNow = new Date(Date.now() + IST_OFFSET_MS);
+
+    const requestedMonth = monthParam
+      ? Number.parseInt(monthParam, 10)
+      : istNow.getUTCMonth() + 1;
+
+    const requestedYear = yearParam
+      ? Number.parseInt(yearParam, 10)
+      : istNow.getUTCFullYear();
+
+    if (
+      !Number.isInteger(requestedMonth) ||
+      requestedMonth < 1 ||
+      requestedMonth > 12 ||
+      !Number.isInteger(requestedYear) ||
+      requestedYear < 1971 ||
+      requestedYear > 9999
+    ) {
+      return NextResponse.json(
+        { error: "Invalid month or year" },
+        { status: 400 }
+      );
+    }
+
+    const selectedMonth = requestedMonth - 1;
+    const selectedYear = requestedYear;
+
+    const monthStart = new Date(
+      Date.UTC(selectedYear, selectedMonth, 1)
+    );
+
+    const monthEnd = new Date(
+      Date.UTC(selectedYear, selectedMonth + 1, 0)
+    );
+
+    const isCurrentMonth =
+      selectedYear === istNow.getUTCFullYear() &&
+      selectedMonth === istNow.getUTCMonth();
+
+    // Include the entire final day, regardless of its time.
+    const effectiveEnd = isCurrentMonth ? todayUTC : monthEnd;
+
+    // Exclusive upper boundary: midnight after the final day.
+    const endExclusive = addDays(effectiveEnd, 1);
+
+    // ─── 1. Fetch employee ────────────────────────────────────
+
+    const user = await prisma.users.findUnique({
+      where: { empid },
+      select: {
+        name: true,
+        email: true,
+        company_id: true,
       },
-      orderBy: { date: "asc" },
     });
 
-    // Fetch regularization requests for this employee this month
+    if (!user) {
+      return NextResponse.json(
+        { error: "Employee not found" },
+        { status: 404 }
+      );
+    }
+
+    if (!user.company_id) {
+      return NextResponse.json(
+        { error: "Employee is not associated with any company" },
+        { status: 400 }
+      );
+    }
+
+    const companyId = user.company_id;
+
+    // ─── 2. Fetch attendance cutoff configuration ─────────────
+
+    const config = await prisma.payroll_configuration.findFirst({
+      where: {
+        company_id: companyId,
+        status: "ACTIVE",
+        financial_year: {
+          status: "ACTIVE",
+          start_date: { lte: monthStart },
+          end_date: { gte: monthEnd },
+        },
+      },
+      select: {
+        attendance_cut_off: true,
+      },
+    });
+
+    const thresholdSeconds =
+      Number(config?.attendance_cut_off ?? 4) * 3600;
+
+    // ─── 3. Fetch calendar days ───────────────────────────────
+
+    const calendarRows = await prisma.calendar.findMany({
+      where: {
+        company_id: companyId,
+        calendar_date: {
+          date: {
+            gte: monthStart,
+            lt: endExclusive,
+          },
+        },
+      },
+      include: {
+        calendar_date: true,
+        event: {
+          include: {
+            visibility: {
+              select: { empid: true },
+            },
+          },
+        },
+      },
+      orderBy: {
+        calendar_date: {
+          date: "desc",
+        },
+      },
+    });
+
+    // ─── 4. Fetch attendance records ──────────────────────────
+    // IMPORTANT: lt endExclusive includes all timestamps on the
+    // final day, including today's records after midnight.
+
+    const attendanceRows = await prisma.attendance.findMany({
+      where: {
+        empid,
+        date: {
+          gte: monthStart,
+          lt: endExclusive,
+        },
+      },
+      orderBy: {
+        check_in: "asc",
+      },
+    });
+
+    // ─── 5. Group attendance by date ──────────────────────────
+
+    const attendanceByDate = new Map<
+      string,
+      typeof attendanceRows
+    >();
+
+    for (const row of attendanceRows) {
+      if (!row.date) continue;
+
+      const key = istDateKey(new Date(row.date));
+
+      if (!attendanceByDate.has(key)) {
+        attendanceByDate.set(key, []);
+      }
+
+      attendanceByDate.get(key)!.push(row);
+    }
+
+    // ─── 6. Fetch regularization requests ─────────────────────
+
     const regularizations = canReviewRegularization
       ? await prisma.attendance_regularization.findMany({
           where: {
             empid,
-            attendance_date: { gte: startOfMonth, lt: endOfMonth },
+            attendance_date: {
+              gte: monthStart,
+              lt: endExclusive,
+            },
           },
           select: {
             id: true,
@@ -121,104 +348,226 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
         })
       : [];
 
-    const regMap: Record<string, any> = {};
-    const absentRegMap: Record<string, any> = {};
-    regularizations.forEach((r) => {
-      const key = new Date(r.attendance_date).toISOString().split("T")[0];
-      regMap[key] = {
+    const regByDate = new Map<string, any>();
+
+    for (const r of regularizations) {
+      const key = istDateKey(new Date(r.attendance_date));
+
+      regByDate.set(key, {
         ...r,
-        check_in_time: r.check_in_time ? format(r.check_in_time, "HH:mm") : null,
-        requested_checkout: r.requested_checkout ? format(r.requested_checkout, "HH:mm") : null,
-      };
-    });
+        check_in_time: r.check_in_time
+          ? format(r.check_in_time, "HH:mm")
+          : null,
+        requested_checkout: r.requested_checkout
+          ? format(r.requested_checkout, "HH:mm")
+          : null,
+      });
+    }
 
-    const groupedSessions = rows.reduce((acc: any, row) => {
-      const dateKey = new Date(row.date).toISOString().split("T")[0];
-      if (!acc[dateKey]) acc[dateKey] = [];
-      acc[dateKey].push(row);
-      return acc;
-    }, {});
+    // ─── 7. Build daily attendance response ───────────────────
 
-    // Populate absentRegMap for regularizations with no matching attendance row
-    regularizations.forEach((r) => {
-      const key = new Date(r.attendance_date).toISOString().split("T")[0];
-      if (!groupedSessions[key]) {
-        absentRegMap[format(new Date(key), "dd-MM-yyyy")] = {
-          ...r,
-          check_in_time: r.check_in_time ? format(r.check_in_time, "HH:mm") : null,
-          requested_checkout: r.requested_checkout ? format(r.requested_checkout, "HH:mm") : null,
-        };
-      }
-    });
+    const days: DayRow[] = [];
 
-    const attendance = Object.entries(groupedSessions).map(([date, sessions]) => {
-      const formattedDate = format(new Date(date), "dd-MM-yyyy");
-      const login_status = getLoginStatus(sessions as any[]);
+    // Capture the current instant once for consistent calculations.
+    const now = new Date();
 
-      const validCheckIns = (sessions as any[])
-        .map((s: any) => new Date(s.check_in))
-        .filter((d: Date) => !isNaN(d.getTime()));
-      const validCheckOuts = (sessions as any[])
-        .map((s: any) => new Date(s.check_out))
-        .filter((d: Date) => !isNaN(d.getTime()) && d.getFullYear() > 1971);
+    for (const cal of calendarRows) {
+      const calDate = new Date(cal.calendar_date.date);
+      const isoDate = istDateKey(calDate);
+      const uiDate = format(new Date(isoDate), "dd-MM-yyyy");
+
+      const sessions = attendanceByDate.get(isoDate) ?? [];
+      const isWeekend = cal.calendar_date.is_weekend;
+
+      // Determine applicable event/holiday.
+      const ev = cal.event;
+
+      const eventApplies =
+        !!ev &&
+        (ev.visible_to === "all" ||
+          (ev.visibility?.length ?? 0) === 0 ||
+          (ev.visibility ?? []).some(
+            (v) => v.empid === empid
+          ));
+
+      const isHoliday =
+        Boolean(eventApplies) &&
+        ev?.event_type?.toLowerCase() === "holiday";
+
+      // Check-ins and check-outs.
+      const validCheckIns = sessions
+        .filter((s) => s.check_in !== null)
+        .map((s) => new Date(s.check_in!));
+
+      const validCheckOuts = sessions
+        .filter((s) => isValidCheckout(s.check_out))
+        .map((s) => new Date(s.check_out!));
 
       const firstCheckIn = validCheckIns.length
-        ? new Date(Math.min(...validCheckIns.map((d: Date) => d.getTime())))
+        ? new Date(
+            Math.min(
+              ...validCheckIns.map((d) => d.getTime())
+            )
+          )
         : null;
+
       const lastCheckIn = validCheckIns.length
-        ? new Date(Math.max(...validCheckIns.map((d: Date) => d.getTime())))
+        ? new Date(
+            Math.max(
+              ...validCheckIns.map((d) => d.getTime())
+            )
+          )
         : null;
+
       const lastCheckOut = validCheckOuts.length
-        ? new Date(Math.max(...validCheckOuts.map((d: Date) => d.getTime())))
+        ? new Date(
+            Math.max(
+              ...validCheckOuts.map((d) => d.getTime())
+            )
+          )
         : null;
 
-      const { totalSeconds, formatted } = calculateTotalWorkingHours(sessions, date);
+      const login_status = getLoginStatus(sessions);
 
-      const attendance_status = (sessions as any[]).some((s) => s.attendance_status === "AutoCheckout")
-        ? calculateAttendanceStatus(totalSeconds) === "Present"
-          ? "AutoCheckout"
-          : "Absent"
-        : calculateAttendanceStatus(totalSeconds);
+      // ─── Calculate total working seconds ────────────────────
 
-      const isToday = date === today;
-      const check_out_display = isToday && login_status === "Logged In" ? "--" : lastCheckOut;
-      const total_hours_display = totalSeconds === 0 && !isToday ? "--" : formatted;
+      let totalSeconds = 0;
 
-      return {
-        date: formattedDate,
+      for (const s of sessions) {
+        if (!s.check_in) continue;
+
+        const checkInMs = new Date(s.check_in).getTime();
+
+        const hasCheckout = isValidCheckout(s.check_out);
+
+        if (hasCheckout) {
+          const checkOutMs = new Date(s.check_out!).getTime();
+
+          if (checkOutMs >= checkInMs) {
+            if (
+              s.total_hours !== null &&
+              s.total_hours !== undefined
+            ) {
+              totalSeconds += Math.max(
+                0,
+                Number(s.total_hours) * 3600
+              );
+            } else {
+              totalSeconds +=
+                (checkOutMs - checkInMs) / 1000;
+            }
+          }
+        } else {
+          // An open session accumulates time until now.
+          // Do not modify the database checkout value.
+          totalSeconds += Math.max(
+            0,
+            (now.getTime() - checkInMs) / 1000
+          );
+        }
+      }
+
+      // ─── Determine attendance status ────────────────────────
+
+      let attendance_status: DayRow["attendance_status"];
+
+      if (sessions.length > 0) {
+        const hasAutoCheckout = sessions.some(
+          (s) => s.attendance_status === "AutoCheckout"
+        );
+
+        const hasOpenSession = sessions.some(
+          (s) =>
+            s.check_in !== null &&
+            !isValidCheckout(s.check_out)
+        );
+
+        if (hasAutoCheckout) {
+          attendance_status = "AutoCheckout";
+        } else if (hasOpenSession) {
+          // Do not mark an employee absent while their session
+          // is still open, even if the cutoff is not reached.
+          attendance_status = "Present";
+        } else if (totalSeconds >= thresholdSeconds) {
+          attendance_status = "Present";
+        } else if (isHoliday) {
+          attendance_status = "Holiday";
+        } else {
+          attendance_status = "Absent";
+        }
+      } else if (isHoliday) {
+        attendance_status = "Holiday";
+      } else if (isWeekend) {
+        attendance_status = "Weekend";
+      } else {
+        attendance_status = "Absent";
+      }
+
+      // ─── Push daily row ─────────────────────────────────────
+
+      days.push({
+        date: uiDate,
+        isoDate,
+        day_type: isWeekend ? "Weekend" : "Weekday",
+        is_weekend: isWeekend,
+        attendance_status,
         check_in: firstCheckIn,
         last_check_in: lastCheckIn,
-        check_out: check_out_display,
-        total_hours: total_hours_display,
+        check_out: lastCheckOut,
+
+        total_hours:
+          totalSeconds === 0 && isoDate !== todayKey
+            ? "--"
+            : formatHours(totalSeconds),
+
         login_status,
-        attendance_status,
-        regularization: regMap[date] || null,
-      };
-    });
 
-    const presentDays = attendance.filter(
-      (row) => row.attendance_status === "Present" || row.attendance_status === "AutoCheckout"
+        event: ev
+          ? {
+              id: ev.id,
+              title: ev.title,
+              description: ev.description,
+              event_type: ev.event_type,
+              applies: eventApplies,
+            }
+          : null,
+
+        regularization: regByDate.get(isoDate) ?? null,
+      });
+    }
+
+    // ─── 8. Summary statistics ────────────────────────────────
+
+    const presentDays = days.filter(
+      (d) =>
+        d.attendance_status === "Present" ||
+        d.attendance_status === "AutoCheckout"
     ).length;
-    const totalDays = attendance.length;
-    const absentDays = totalDays - presentDays;
 
-    const user = await prisma.users.findUnique({
-      where: { empid },
-      select: { name: true, email: true },
-    });
+    const absentDays = days.filter(
+      (d) => d.attendance_status === "Absent"
+    ).length;
 
-    const employee = {
-      name: user?.name || "--",
-      email: user?.email || "--",
-      empid,
-      daysPresent: presentDays,
-      daysAbsent: absentDays,
-      totalDays,
-    };
-
-    return NextResponse.json({ employee, attendance, absentRegMap }, { status: 200 });
+    return NextResponse.json(
+      {
+        employee: {
+          name: user.name,
+          email: user.email,
+          empid,
+          daysPresent: presentDays,
+          daysAbsent: absentDays,
+          totalDays: days.length,
+        },
+        attendance: days,
+      },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("Attendance Error:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500 }
+    );
   }
 }

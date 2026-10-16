@@ -7,11 +7,6 @@ import { Calendar, Clock, CheckCircle, XCircle } from 'lucide-react';
 import { formatTime } from '@/utils/dateTime';
 import LiveTimer from '@/utils/liveTimer';
 import RegularizationModal from '@/Components/RegularizationModal';
-import { getUserFromToken } from "@/lib/getUserFromToken";
-import { checkPermission } from "@/lib/rbac";
-import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
-
-
 
 function MyAttendance({
     canRequestRegularization = false,

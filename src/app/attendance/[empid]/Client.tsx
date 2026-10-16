@@ -7,10 +7,6 @@ import Head from "@/lib/compatHead";
 import { Clock, Calendar, User, Mail, TrendingUp, CheckCircle, XCircle, ArrowLeft, ChevronLeft, ChevronRight, FileText, X, Eye } from "lucide-react";
 import { formatLongDate, formatShortDateTime, formatTime, formatTimeUTC } from "@/utils/dateTime";
 import { toast } from "react-toastify";
-import { getUserFromToken } from "@/lib/getUserFromToken";
-import { checkPermission } from "@/lib/rbac";
-import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
-
 
 
 // Regularization Detail Modal
@@ -281,7 +277,6 @@ const ViewAttendance = ({
   const [leaveData, setLeaveData] = useState({ balances: [], history: [] });
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [selectedRegularization, setSelectedRegularization] = useState(null);
-  const [absentRegMap, setAbsentRegMap] = useState({});
   const [filter, setFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10);
@@ -333,8 +328,7 @@ const ViewAttendance = ({
           ? now.getDate()
           : new Date(selectedYear, selectedMonth + 1, 0).getDate();
         setEmployeeData({ ...attendanceJson.employee });
-        setAttendanceData(attendanceJson.attendance);
-        setAbsentRegMap(attendanceJson.absentRegMap || {});
+        setAttendanceData(attendanceJson?.attendance ?? []);
 
         if (leaveJson?.success) {
           setLeaveData({ history: leaveJson.data.leaveHistory || [], balances: [] });
@@ -356,53 +350,15 @@ const ViewAttendance = ({
     const toDate = new Date(leave.to_date);
     return total + Math.ceil((toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
   }, 0);
-  const getWorkingDaysInMonth = (year, month) => {
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    let workingDays = 0;
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dayOfWeek = new Date(year, month, day).getDay();
-
-      // Skip weekends
-      if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-        workingDays++;
-      }
-    }
-
-    return workingDays;
-  };
-
-  const workingDays = getWorkingDaysInMonth(selectedYear, selectedMonth);
-  const getAttendanceWithMissingDays = () => {
-    const attendanceMap = new Map(attendanceData.map(record => [record.date, record]));
-    const lastDay = isCurrentMonth
-      ? now.getDate()
-      : new Date(selectedYear, selectedMonth + 1, 0).getDate();
-    const result = [];
-    for (let day = lastDay; day >= 1; day--) {
-      const dateString = `${String(day).padStart(2, '0')}-${String(selectedMonth + 1).padStart(2, '0')}-${selectedYear}`;
-      if (attendanceMap.has(dateString)) {
-        result.push(attendanceMap.get(dateString));
-      } else {
-        const dayOfWeek = new Date(selectedYear, selectedMonth, day).getDay();
-        result.push({
-          date: dateString,
-          check_in: null, last_check_in: null, check_out: null,
-          total_hours: '--', login_status: 'Logged Out',
-          attendance_status: dayOfWeek === 0 || dayOfWeek === 6 ? 'Weekend' : 'Absent',
-          regularization: absentRegMap[dateString] || null,
-        });
-      }
-    }
-    return result;
-  };
-
-  const completeAttendanceData = getAttendanceWithMissingDays();
+  const completeAttendanceData = attendanceData;
   const filteredAttendanceData = completeAttendanceData.filter(a => {
-    if (filter === 'present') return a.attendance_status === 'Present' || a.attendance_status === 'AutoCheckout';
+    if (filter === 'present') return a.attendance_status === 'Present';
     if (filter === 'absent') return a.attendance_status === 'Absent';
     return true;
-  });
+  });  
+    const workingDays = completeAttendanceData.filter(
+      (d) => !d.is_weekend && d.attendance_status !== "Holiday"
+    ).length;
   const absentDays = completeAttendanceData.filter(d => d.attendance_status === 'Absent').length;
   const attendanceRate = employeeData?.totalDays > 0
     ? ((employeeData?.daysPresent / employeeData?.totalDays) * 100).toFixed(1)
@@ -628,9 +584,10 @@ const ViewAttendance = ({
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap">
                               <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${attendance.attendance_status === "Present" ? "bg-green-100 text-green-800"
-                                : attendance.attendance_status === "AutoCheckout" ? "bg-yellow-100 text-yellow-800"
-                                  : attendance.attendance_status === "Weekend" ? "bg-blue-100 text-blue-800"
-                                    : "bg-red-100 text-red-800"
+                                  : attendance.attendance_status === "AutoCheckout" ? "bg-yellow-100 text-yellow-800"
+                                    : attendance.attendance_status === "Holiday" ? "bg-purple-100 text-purple-800"
+                                      : attendance.attendance_status === "Weekend" ? "bg-blue-100 text-blue-800"
+                                        : "bg-red-100 text-red-800"
                                 }`}>
                                 {attendance.attendance_status}
                               </span>

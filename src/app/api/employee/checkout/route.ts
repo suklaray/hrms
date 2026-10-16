@@ -27,8 +27,38 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
       return NextResponse.json({ error: "No active check-in found" }, { status: 400 });
     }
 
-    const totalHours = (checkoutTime.getTime() - new Date(latestCheckin.check_in).getTime()) / (1000 * 60 * 60);
-    const attendanceStatus = totalHours >= 4 ? "Present" : "Absent";
+    
+    const checkInTime = new Date(latestCheckin.check_in!);
+    const totalHours =
+      (checkoutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
+
+    // ─── Fetch user's company ───────────────────────────────
+    const userRow = await prisma.users.findUnique({
+      where: { empid },
+      select: { company_id: true },
+    });
+
+    if (!userRow?.company_id) {
+      return NextResponse.json({ error: "Employee has no company" }, { status: 400 });
+    }
+
+    // ─── Fetch threshold from ACTIVE config (not hardcoded) ─
+    const today = new Date();
+    const config = await prisma.payroll_configuration.findFirst({
+      where: {
+        company_id: userRow.company_id,
+        status: "ACTIVE",
+        financial_year: {
+          status: "ACTIVE",
+          start_date: { lte: today },
+          end_date: { gte: today },
+        },
+      },
+      select: { attendance_cut_off: true },
+    });
+
+    const thresholdHours = Number(config?.attendance_cut_off ?? 4);
+    const attendanceStatus = totalHours >= thresholdHours ? "Present" : "Absent";
 
     await prisma.$transaction([
       prisma.users.update({ where: { empid }, data: { status: "Logged Out" } }),
@@ -40,6 +70,10 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
 
     return NextResponse.json({ message: "Check-out successful" }, { status: 200 });
   } catch (err: any) {
-    return NextResponse.json({ error: "Check-out failed", details: err.message }, { status: 500 });
+    console.error("Checkout failed:", err);
+    return NextResponse.json(
+      { error: "Check-out failed", details: err.message },
+      { status: 500 }
+    );
   }
 }

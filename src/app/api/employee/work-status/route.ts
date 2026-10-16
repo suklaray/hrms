@@ -6,14 +6,23 @@ import prisma from "@/lib/prisma";
 import { checkPermission } from "@/lib/rbac";
 import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
 
-export async function GET(req: NextRequest, context?: { params?: Promise<any> }) {
-  
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
+function toUTCDate(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function todayIST(): Date {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  return toUTCDate(istNow);
+}
+
+export async function GET(req: NextRequest, context?: { params?: Promise<any> }) {
   try {
     const { token } = cookie.parse(req.headers.get('cookie') || "");
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET) as DecodedToken;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as DecodedToken;
     if (!(await checkPermission(decoded, PERMISSION_KEYS.ATTENDANCE_MY))) {
       return NextResponse.json({ error: "Forbidden: insufficient permissions" }, { status: 403 });
     }
@@ -33,22 +42,21 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
 
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const today = todayIST();   // ← already UTC midnight of IST date
 
         attendance = await prisma.attendance.findFirst({
           where: {
             empid: user.empid,
-            date: { gte: today }
+            date: today,              // ← exact match, date-only
           },
-          orderBy: { date: "desc" }
+          orderBy: { check_in: "desc" },  // ← latest session on that day
         });
         
         break;
       } catch (dbError) {
         retries--;
         if (retries === 0) throw dbError;
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
 
@@ -63,4 +71,3 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
     await prisma.$disconnect();
   }
 }
-

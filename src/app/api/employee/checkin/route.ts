@@ -4,7 +4,16 @@ import { getAuthenticatedUser } from "@/lib/authMiddleware";
 import { checkPermission } from "@/lib/rbac";
 import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
 import { getPendingRegularization } from "@/lib/checkPendingRegularization";
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
+function toUTCDate(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function todayIST(): Date {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  return toUTCDate(istNow);
+}
 export async function POST(req: NextRequest, context?: { params?: Promise<any> }) {
   const { user: decoded, errorResponse } = await getAuthenticatedUser(req);
   if (errorResponse) return errorResponse;
@@ -27,11 +36,30 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
         { status: 400 }
       );
     }
+    const today = todayIST();
+   const userRow = await prisma.users.findUnique({
+      where: { empid },
+      select: { company_id: true },
+    });
+
+    // ─── Look up the calendar row for today ─────────────────
+    let calendarId: number | null = null;
+
+    if (userRow?.company_id) {
+      const calendarRow = await prisma.calendar.findFirst({
+        where: {
+          company_id: userRow.company_id,
+          calendar_date: { date: today },
+        },
+        select: { id: true },
+      });
+      calendarId = calendarRow?.id ?? null;
+    }
 
     await prisma.$transaction([
       prisma.users.update({ where: { empid }, data: { status: "Logged In" } }),
       prisma.attendance.create({
-        data: { empid, check_in: new Date(), date: new Date(), attendance_status: "Present" },
+        data: { empid, check_in: new Date(), date: today, attendance_status: "Absent",calendar_id: calendarId,  },
       }),
     ]);
 
