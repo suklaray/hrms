@@ -53,7 +53,7 @@ function DailyReports() {
       const [reportsRes, usersRes, positionsRes] = await Promise.all([
         fetch("/api/hr/all-work-reports"),
         fetch("/api/hr/employees"),
-        fetch("/api/settings/positions"),
+        fetch("/api/settings/positions?purpose=daily-reports"),
       ]);
 
       if (reportsRes.ok) {

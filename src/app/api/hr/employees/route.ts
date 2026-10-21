@@ -56,26 +56,21 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
         position: true,
         status: true,
         created_at: true,
-        rbacRole: { select: { id: true, name: true } }, 
+        rbacRole: { select: { id: true, name: true } },
       }
     });
 
     // Check payroll generation status for each employee
     const employeesWithPayrollStatus = await Promise.all(
       employees.map(async (emp) => {
-        const currentMonth = new Date().toLocaleString('default', { month: 'long' });
-        const currentYear = new Date().getFullYear();
-
         // Check current month payroll
         const currentPayroll = await prisma.payroll.findFirst({
           where: {
             empid: emp.empid,
-            month: currentMonth,
-            year: currentYear
+            status: "DISBURSED"
           },
           select: {
-            payslip_status: true,
-            generated_on: true
+            status: true
           }
         });
 
@@ -85,10 +80,10 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
             empid: emp.empid
           },
           orderBy: {
-            generated_on: 'desc'
+            generated_at: 'desc'
           },
           select: {
-            generated_on: true
+            generated_at: true
           }
         });
 
@@ -96,7 +91,7 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
           ...emp,
           payrollGenerated: !!currentPayroll,
           payslipStatus: currentPayroll ? 'generated' : 'pending',
-          lastPaymentDate: lastPayroll?.generated_on || null,
+          lastPaymentDate: lastPayroll?.generated_at || null,
           phone: emp.contact_number
         };
       })
