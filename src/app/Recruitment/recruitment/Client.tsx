@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import Head from "@/lib/compatHead";
 import Link from "next/link";
+import Pagination from "@/Components/Pagination";
 import {
   Eye,
   Trash2,
@@ -49,7 +50,7 @@ export default function CandidatesClient({
   const [selectedCandidates, setSelectedCandidates] = useState<string[]>([]);
   const [selectAll, setSelectAll] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(10);
 
   // RBAC Permission Checks
   const userPerms = new Set(Array.isArray(permissions) ? permissions : []);
@@ -63,6 +64,7 @@ export default function CandidatesClient({
   const canEdit = can(PERMISSION_KEYS.RECRUITMENT_EDIT);
   const canDelete = can(PERMISSION_KEYS.RECRUITMENT_DELETE);
   const canUpdateStatus = can(PERMISSION_KEYS.RECRUITMENT_UPDATE_STATUS);
+  const canVerifyCandidate = can(PERMISSION_KEYS.RECRUITMENT_VERIFY_CANDIDATE);
   const canSendMail = can(PERMISSION_KEYS.RECRUITMENT_SEND_MAIL);
   const canConvertEmployee = can(PERMISSION_KEYS.RECRUITMENT_CONVERT_EMPLOYEE);
 
@@ -200,13 +202,15 @@ export default function CandidatesClient({
     startIndex + itemsPerPage
   );
 
+  useEffect(() => {
+    if (currentPage > Math.max(totalPages, 1)) {
+      setCurrentPage(Math.max(totalPages, 1));
+    }
+  }, [currentPage, totalPages]);
+
   const handleFilterChange = (newFilter: string) => {
     setStatusFilter(newFilter);
     setCurrentPage(1);
-  };
-
-  const handlePageChange = (page: number) => {
-    setCurrentPage(page);
   };
 
   const getStatusColor = (status: string) => {
@@ -291,26 +295,28 @@ export default function CandidatesClient({
   };
 
   const handleVerification = async (candidate: any) => {
-    if (!canUpdateStatus) {
+    if (!candidate.canVerifyCandidate || !candidate.form_submitted) {
       toast.error("Permission denied: You cannot verify candidates");
       return;
     }
-    try {
-      const updatedVerificationStatus = !candidate.verification;
+    if (!(await swalConfirm(`Verify ${candidate.name}? This action cannot be undone.`))) {
+      return;
+    }
 
-      await axios.put("/api/recruitment/verifyCandidate", {
+    try {
+      const response = await axios.put("/api/recruitment/verifyCandidate", {
         candidateId: candidate.id,
-        verificationStatus: updatedVerificationStatus,
+        verificationStatus: true,
       });
 
       setCandidates((prev) =>
         prev.map((c) =>
           c.id === candidate.id
-            ? { ...c, verification: updatedVerificationStatus }
+            ? { ...c, ...response.data.updatedCandidate }
             : c
         )
       );
-      toast.success("Verification status updated");
+      toast.success("Candidate verified");
     } catch (error: any) {
       console.error("Error updating verification status:", error);
       toast.error(error.response?.data?.error || "Error updating verification status");
@@ -464,7 +470,10 @@ export default function CandidatesClient({
                     type="text"
                     placeholder="Search candidates..."
                     value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm sm:text-base"
                   />
                 </div>
@@ -730,27 +739,61 @@ export default function CandidatesClient({
                               </div>
                             </div>
                           </td>
+                          
                           <td className="px-6 py-4">
-                            {canUpdateStatus ? (
+                            {candidate.verification ? (
+                              <div className="text-xs text-green-800">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    alert(
+                                      `Verified by: ${
+                                        candidate.verified_by_user?.name ??
+                                        candidate.verified_by ??
+                                        "Unknown"
+                                      }\nVerified at: ${
+                                        candidate.verified_at
+                                          ? new Date(candidate.verified_at).toLocaleString()
+                                          : "Not available"
+                                      }`
+                                    );
+                                  }}
+                                  className="text-xs font-medium px-3 py-1 rounded-full
+                                    bg-green-100 text-green-800 hover:bg-green-200
+                                    transition-colors cursor-pointer"
+                                >
+                                  Verified
+                                </button>
+
+                                <div className="mt-2">
+                                  Verified by:{" "}
+                                  {candidate.verified_by_user?.name ??
+                                    candidate.verified_by ??
+                                    "Unknown"}
+                                  {candidate.verified_at && (
+                                    <>
+                                      {" "}·{" "}
+                                      {new Date(candidate.verified_at).toLocaleString()}
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            ) : canVerifyCandidate &&
+                              candidate.canVerifyCandidate &&
+                              candidate.form_submitted ? (
                               <button
+                                type="button"
                                 onClick={() => handleVerification(candidate)}
-                                className={`text-xs font-medium px-3 py-1 rounded-full transition-colors cursor-pointer ${
-                                  candidate.verification
-                                    ? "bg-green-100 text-green-800 hover:bg-green-200"
-                                    : "bg-yellow-100 text-yellow-800 hover:bg-yellow-200"
-                                }`}
+                                className="text-xs font-medium px-3 py-1 rounded-full
+                                  transition-colors cursor-pointer bg-yellow-100
+                                  text-yellow-800 hover:bg-yellow-200"
                               >
-                                {candidate.verification ? "Verified" : "Pending Verification"}
+                                Pending Verification
                               </button>
                             ) : (
-                              <span
-                                className={`text-xs font-medium px-3 py-1 rounded-full inline-block ${
-                                  candidate.verification
-                                    ? "bg-green-100 text-green-800"
-                                    : "bg-yellow-100 text-yellow-800"
-                                }`}
-                              >
-                                {candidate.verification ? "Verified" : "Pending Verification"}
+                              <span className="text-xs font-medium px-3 py-1 rounded-full
+                                inline-block bg-yellow-100 text-yellow-800">
+                                Pending Verification
                               </span>
                             )}
                           </td>
@@ -846,58 +889,19 @@ export default function CandidatesClient({
                     </tbody>
                   </table>
                 </div>
+                
               )}
             </div>
 
             {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-between">
-                <div className="text-sm text-gray-700">
-                  Showing page {currentPage} of {totalPages} (
-                  {filteredCandidates.length} total candidates)
-                </div>
-                <div className="flex items-center space-x-2">
-                  <button
-                    onClick={() => handlePageChange(currentPage - 1)}
-                    disabled={currentPage === 1}
-                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      currentPage === 1
-                        ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                        : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 cursor-pointer"
-                    }`}
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                    (page) => (
-                      <button
-                        key={page}
-                        onClick={() => handlePageChange(page)}
-                        className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                          page === currentPage
-                            ? "bg-blue-600 text-white"
-                            : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    )
-                  )}
-
-                  <button
-                    onClick={() => handlePageChange(currentPage + 1)}
-                    disabled={currentPage === totalPages}
-                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      currentPage === totalPages
-                        ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                        : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 cursor-pointer"
-                    }`}
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+            {filteredCandidates.length > 0 && (
+              <Pagination
+                total={filteredCandidates.length}
+                page={currentPage}
+                perPage={itemsPerPage}
+                onPageChange={setCurrentPage}
+                onPerPageChange={setItemsPerPage}
+              />
             )}
           </div>
         </div>

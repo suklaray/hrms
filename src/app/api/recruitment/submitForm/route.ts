@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import prisma from "@/lib/prisma";
+import { sendNotificationToUser } from "@/lib/notificationEmitter";
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,6 +18,15 @@ export async function POST(req: NextRequest) {
     // Verify candidate using token
     const existingCandidate = await prisma.candidates.findUnique({
       where: { form_token: token },
+      include: {
+        parsed_resume: {
+          select: {
+            job_description: {
+              select: { hiring_manager_id: true },
+            },
+          },
+        },
+      },
     });
 
     if (!existingCandidate) {
@@ -177,8 +187,47 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const hiringManagerEmpid = existingCandidate.parsed_resume?.job_description?.hiring_manager_id;
+    let verificationNotificationSent = false;
+    if (hiringManagerEmpid) {
+      try {
+        const title = "Candidate Verification Pending";
+        const message = `${body.name} has submitted the recruitment form and is awaiting verification.`;
+        const timestamp = new Date();
+        const notification = await prisma.notifications.create({
+          data: {
+            recipient_type: "user",
+            recipient_id: hiringManagerEmpid,
+            title,
+            message,
+            type: "recruitment_verification_pending",
+            metadata: JSON.stringify({ candidateId, url: `/Recruitment/${candidateId}` }),
+            created_at: timestamp,
+          },
+        });
+        sendNotificationToUser(hiringManagerEmpid, {
+          id: notification.id,
+          type: notification.type,
+          status: "pending",
+          title: notification.title,
+          message: notification.message,
+          candidateId,
+          url: `/Recruitment/${candidateId}`,
+          timestamp: timestamp.toISOString(),
+          bgColor: "bg-gradient-to-br from-amber-400 via-orange-500 to-red-500",
+          borderColor: "border-amber-300/80",
+        });
+        verificationNotificationSent = true;
+      } catch (notificationError) {
+        console.error("Failed to create candidate verification notification:", notificationError);
+      }
+    } else {
+      console.warn(`No hiring manager assigned for submitted candidate ${candidateId}`);
+    }
+
     return NextResponse.json({
       message: "Form submitted successfully",
+      verificationNotificationSent,
       password,
     }, { status: 200 });
   } catch (err: any) {

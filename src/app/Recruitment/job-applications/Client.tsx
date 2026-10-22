@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import SideBar from "@/Components/SideBar";
+import Pagination from "@/Components/Pagination";
 import Link from "next/link";
 import { AlertCircle, Eye, Loader2, RefreshCw, Search, Upload, X } from "lucide-react";
 import { toast } from "react-toastify";
@@ -54,6 +55,7 @@ interface Resume {
   pendingInterviewTimeFrom?: string;
   pendingInterviewTimeTo?: string;
   jobDescriptionId?: number;
+  jobDescriptionTitle?: string | null;
   hiringManager?: string | null;
   mobileNumber?: string;
   alternatePhone?: string;
@@ -122,6 +124,8 @@ export default function JobApplicationsClient({
   const [search, setSearch] = useState("");
   const [jobId, setJobId] = useState("all");
   const [sortBy, setSortBy] = useState("score");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
   const [uploadJobId, setUploadJobId] = useState("");
   const [matches, setMatches] = useState<Map<number, unknown> | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -135,6 +139,8 @@ export default function JobApplicationsClient({
   const [interviewTimeFrom, setInterviewTimeFrom] = useState("");
   const [interviewTimeTo, setInterviewTimeTo] = useState("");
   const [scheduling, setScheduling] = useState(false);
+  const [shortlistResume, setShortlistResume] = useState<Resume | null>(null);
+  const [shortlisting, setShortlisting] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectResume, setRejectResume] = useState<Resume | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -238,6 +244,7 @@ export default function JobApplicationsClient({
       return;
     }
 
+    setShortlisting(true);
     try {
       const response = await fetch("/api/recruitment/job-application/shortlist", {
         method: "POST",
@@ -253,6 +260,8 @@ export default function JobApplicationsClient({
       toast.success(result.mailSent ? "Candidate shortlisted & notification email sent" : "Candidate shortlisted (email could not be sent)");
     } catch (error) {
       toast.error((error as Error).message || "Failed to shortlist candidate");
+    } finally {
+      setShortlisting(false);
     }
   };
 
@@ -494,6 +503,15 @@ export default function JobApplicationsClient({
     if (second === null) return -1;
     return second - first;
   });
+  const paginatedResumes = ranked.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
+
+  useEffect(() => {
+    const totalPages = Math.max(Math.ceil(ranked.length / itemsPerPage), 1);
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, itemsPerPage, ranked.length]);
 
   const parsedCount = data.resumes.length;
 
@@ -540,14 +558,20 @@ export default function JobApplicationsClient({
                 <Search className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                 <input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search parsed resumes"
                   className="w-full pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200"
                 />
               </div>
               <select
                 value={jobId}
-                onChange={(e) => setJobId(e.target.value)}
+                onChange={(e) => {
+                  setJobId(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-600"
               >
                 <option value="all">All job descriptions</option>
@@ -558,7 +582,10 @@ export default function JobApplicationsClient({
               <select
                 aria-label="Sort candidates by"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                onChange={(e) => {
+                  setSortBy(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-600"
               >
                 <option value="score">Sort by Overall score</option>
@@ -585,7 +612,7 @@ export default function JobApplicationsClient({
               <table className="w-full">
                 <thead className="bg-gray-50">
                   <tr>
-                    {["Rank", "Name", "Email", "Resume file", "Parsed on", "Matching Score", "Action"].map((h) => (
+                    {["Rank", "Name", "Email", "Job Description", "Parsed on", "Matching Score", "Action"].map((h) => (
                       <th key={h} className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -596,12 +623,12 @@ export default function JobApplicationsClient({
                   ) : filtered.length === 0 ? (
                     <tr><td colSpan={7} className="p-12 text-center text-sm text-gray-400">No parsed resumes match the current filters.</td></tr>
                   ) : (
-                    ranked.map((resume, index) => (
+                    paginatedResumes.map((resume, index) => (
                       <tr key={resume.id} className="hover:bg-gray-50">
-                        <td className="px-5 py-4 text-sm font-bold text-gray-400">{index + 1}</td>
+                        <td className="px-5 py-4 text-sm font-bold text-gray-400">{(currentPage - 1) * itemsPerPage + index + 1}</td>
                         <td className="px-5 py-4 font-semibold text-gray-900">{resume.name}</td>
                         <td className="px-5 py-4 text-sm text-gray-600">{resume.email}</td>
-                        <td className="px-5 py-4 text-sm text-gray-600">{resume.fileName || "-"}</td>
+                        <td className="px-5 py-4 text-sm text-gray-600">{resume.jobDescriptionTitle || "-"}</td>
                         <td className="px-5 py-4 text-sm text-gray-500">
                           {resume.parsedAt ? new Date(resume.parsedAt).toLocaleDateString("en-IN") : "-"}
                         </td>
@@ -644,7 +671,7 @@ export default function JobApplicationsClient({
                                 className="inline-flex items-center gap-1 px-2 py-2 text-indigo-600 hover:bg-indigo-50 rounded-lg"
                               >
                                 <Eye className="w-4 h-4" />
-                                <span className="text-xs font-semibold">View</span>
+                                <span className="text-xs font-semibold">View Comparison</span>
                               </Link>
                             ) : resume.jobDescriptionId ? (
                               <span className="px-2 py-2 text-xs text-gray-400">Available when comparison is done</span>
@@ -667,7 +694,7 @@ export default function JobApplicationsClient({
                               </div>
                             ) : (
                               <>
-                                {canShortlist && <button onClick={() => shortlistCandidate(resume)} className="cursor-pointer px-3 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 rounded-lg">Shortlist</button>}
+                                {canShortlist && <button onClick={() => setShortlistResume(resume)} className="cursor-pointer px-3 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 rounded-lg">Shortlist</button>}
                                     {canReject && (
                                       <button
                                         onClick={() => openRejectModal(resume)}
@@ -750,6 +777,15 @@ export default function JobApplicationsClient({
                 </tbody>
               </table>
             </div>
+            {ranked.length > 0 && (
+              <Pagination
+                total={ranked.length}
+                page={currentPage}
+                perPage={itemsPerPage}
+                onPageChange={setCurrentPage}
+                onPerPageChange={setItemsPerPage}
+              />
+            )}
           </section>
         </main>
       </div>
@@ -852,6 +888,35 @@ export default function JobApplicationsClient({
           </div>
         </div>
       )}
+      {shortlistResume && (
+        <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+            <h2 className="text-xl font-bold text-gray-900">Confirm Shortlisting</h2>
+            <p className="text-sm text-gray-600 mt-3">
+              Are you sure you want to shortlist {shortlistResume.name}?
+            </p>
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                onClick={() => setShortlistResume(null)}
+                disabled={shortlisting}
+                className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
+              >
+                No
+              </button>
+              <button
+                onClick={async () => {
+                  await shortlistCandidate(shortlistResume);
+                  setShortlistResume(null);
+                }}
+                disabled={shortlisting}
+                className="px-4 py-2 text-sm font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:bg-gray-300"
+              >
+                {shortlisting ? "Shortlisting..." : "Yes, shortlist"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {rejectOpen && rejectResume && (
         <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
@@ -861,6 +926,7 @@ export default function JobApplicationsClient({
                 <h2 className="text-xl font-bold text-gray-900 mt-1">Reject Candidate</h2>
                 <p className="text-sm text-gray-600 mt-2">{rejectResume.name}</p>
                 <p className="text-xs text-gray-400">{rejectResume.email}</p>
+                <p className="text-sm text-gray-700 mt-3">Are you sure you want to reject this application?</p>
               </div>
               <button onClick={closeRejectModal} className="p-1 hover:bg-gray-100 rounded-lg">
                 <X className="w-5 h-5 text-gray-400" />
@@ -895,14 +961,14 @@ export default function JobApplicationsClient({
                 disabled={rejecting}
                 className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
               >
-                Cancel
+                No
               </button>
               <button
                 onClick={confirmReject}
                 disabled={rejecting || !rejectReason.trim()}
                 className="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:bg-gray-300"
               >
-                {rejecting ? "Rejecting..." : "Confirm Rejection"}
+                {rejecting ? "Rejecting..." : "Yes, reject"}
               </button>
             </div>
           </div>
