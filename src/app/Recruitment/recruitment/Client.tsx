@@ -59,7 +59,7 @@ export default function CandidatesClient({
     return userPerms.has(permKey);
   };
 
-  const canCreate = can(PERMISSION_KEYS.RECRUITMENT_CREATE);
+  // const canCreate = can(PERMISSION_KEYS.RECRUITMENT_CREATE);
   const canEdit = can(PERMISSION_KEYS.RECRUITMENT_EDIT);
   const canDelete = can(PERMISSION_KEYS.RECRUITMENT_DELETE);
   const canUpdateStatus = can(PERMISSION_KEYS.RECRUITMENT_UPDATE_STATUS);
@@ -393,7 +393,7 @@ export default function CandidatesClient({
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                {canCreate && (
+                {/* {canCreate && (
                   <Link href="/Recruitment/addCandidates">
                     <button className="bg-indigo-200 hover:bg-indigo-300 font-medium text-indigo-800 px-3 sm:px-4 py-2 rounded-lg flex items-center gap-2 transition-colors cursor-pointer text-sm sm:text-base">
                       <Plus className="w-4 h-4" />
@@ -401,7 +401,7 @@ export default function CandidatesClient({
                       <span className="sm:hidden">Add</span>
                     </button>
                   </Link>
-                )}
+                )} */}
                 <button
                   onClick={downloadExcel}
                   className="flex items-center justify-center gap-2 px-3 py-2 bg-green-100 hover:bg-green-200 text-green-800 font-medium rounded-lg transition-colors text-sm sm:text-base cursor-pointer"

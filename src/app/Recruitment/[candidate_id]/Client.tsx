@@ -14,7 +14,6 @@ import {
   FaVoicemail,
   FaMailBulk
 } from 'react-icons/fa';
-import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
 import { isSuperAdmin } from "@/lib/rbac";
 
 function CandidateDetails({
@@ -35,8 +34,7 @@ function CandidateDetails({
     if (isSuperAdmin(user)) return true;
     return userPerms.has(permKey);
   };
-  const canEdit = can(PERMISSION_KEYS.RECRUITMENT_EDIT);
-
+  // const canEdit = can(PERMISSION_KEYS.RECRUITMENT_EDIT);
   const router = useRouter();
   const { candidate_id } = router.query;
 
@@ -157,7 +155,7 @@ function CandidateDetails({
                 <div className={`px-4 py-2 rounded-full border-2 font-semibold mr-3 ${getStatusColor(candidate.status)}`}>
                   {candidate.status || 'Pending'}
                 </div>
-                {canEdit && (
+                {/* {canEdit && (
                   <div className="group relative inline-block">
                     {employee ? (
                       <>
@@ -182,7 +180,7 @@ function CandidateDetails({
                       </button>
                     )}
                   </div>
-                )}
+                )} */}
               </div>
             </div>
           </div>

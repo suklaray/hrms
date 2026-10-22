@@ -24,6 +24,29 @@ function generatePassword() {
   return password.split('').sort(() => Math.random() - 0.5).join('');
 }
 
+// Resolve an existing RBAC role by its ID.
+async function getRbacRole(roleId: unknown) {
+  const id =
+    typeof roleId === "number"
+      ? roleId
+      : typeof roleId === "string" && roleId.trim() !== ""
+        ? Number(roleId)
+        : NaN;
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return null;
+  }
+
+  return prisma.role.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+    },
+  });
+}
+
+// GET: Check whether the employee already exists.
 export async function GET(req: NextRequest) {
   const { error } = await checkAuth(req, [
     PERMISSIONS.RECRUITMENT.VIEW,
@@ -46,7 +69,13 @@ export async function GET(req: NextRequest) {
         position: true,
         date_of_joining: true,
         experience: true,
-        role: true,
+        roleId: true,
+        rbacRole: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
         employee_type: true,
         status: true
       }
@@ -72,31 +101,95 @@ export async function PUT(req: NextRequest) {
       position,
       date_of_joining,
       experience,
-      role,
+      roleId,
       employee_type,
+      duration_months,
     } = body;
+
+    if (!email || typeof email !== "string") {
+      return NextResponse.json(
+        { message: "Valid email is required" },
+        { status: 400 }
+      );
+    }
+
+    const rbacRole = await getRbacRole(roleId);
+
+    if (!rbacRole) {
+      return NextResponse.json(
+        { message: "Valid RBAC role ID is required" },
+        { status: 400 }
+      );
+    }
+
+    const joiningDate = date_of_joining
+      ? new Date(date_of_joining)
+      : null;
+
+    if (joiningDate && Number.isNaN(joiningDate.getTime())) {
+      return NextResponse.json(
+        { message: "Invalid date of joining" },
+        { status: 400 }
+      );
+    }
+
+    const existingEmployee = await prisma.users.findUnique({
+      where: { email },
+      select: { empid: true },
+    });
+
+    if (!existingEmployee) {
+      return NextResponse.json(
+        { message: "Employee not found" },
+        { status: 404 }
+      );
+    }
 
     await prisma.users.update({
       where: { email },
       data: {
-        position,
-        date_of_joining: new Date(date_of_joining),
-        experience: experience || null,
-        role,
+        position: position ?? null,
+        date_of_joining: joiningDate,
+        experience:
+          experience === "" || experience == null
+            ? null
+            : Number(experience),
+        roleId: rbacRole.id,
         employee_type: employee_type || "Full_time",
+        duration_months:
+          employee_type === "Intern" ||
+          employee_type === "Contractor"
+            ? duration_months ?? null
+            : null,
       },
     });
 
-    return NextResponse.json({
-      message: "Employee updated successfully",
-    }, { status: 200 });
+    return NextResponse.json(
+      {
+        message: "Employee updated successfully",
+        roleId: rbacRole.id,
+        rbacRole: rbacRole.name,
+      },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("Unable to update employee:", error);
-    return NextResponse.json({ message: "Server Error" }, { status: 500 });
+
+    return NextResponse.json(
+      { message: "Server error" },
+      { status: 500 }
+    );
   }
 }
 
+// POST: Convert a candidate into an employee with an RBAC role.
 export async function POST(req: NextRequest) {
+  const { error } = await checkAuth(req, [
+    PERMISSIONS.RECRUITMENT.CONVERT_EMPLOYEE,
+  ]);
+
+  if (error) return error;
+
   try {
     const body = await req.json().catch(() => ({}));
     const {
@@ -106,13 +199,49 @@ export async function POST(req: NextRequest) {
       date_of_joining,
       experience,
       profile_photo,
-      role,
+      roleId,
       employee_type,
       duration_months,
     } = body;
 
+    if (
+      !name ||
+      typeof name !== "string" ||
+      !email ||
+      typeof email !== "string" ||
+      !date_of_joining
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            "Name, email, and date of joining are required",
+        },
+        { status: 400 }
+      );
+    }
+
+    const joiningDate = new Date(date_of_joining);
+
+    if (Number.isNaN(joiningDate.getTime())) {
+      return NextResponse.json(
+        { message: "Invalid date of joining" },
+        { status: 400 }
+      );
+    }
+
+    // Validate the selected RBAC role.
+    const rbacRole = await getRbacRole(roleId);
+
+    if (!rbacRole) {
+      return NextResponse.json(
+        { message: "Valid RBAC role ID is required" },
+        { status: 400 }
+      );
+    }
+
     const existingEmployee = await prisma.users.findUnique({
-      where: { email }
+      where: { email },
+      select: { empid: true },
     });
 
     if (existingEmployee) {
@@ -144,7 +273,7 @@ export async function POST(req: NextRequest) {
     const password = generatePassword();
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    await prisma.users.create({
+    const createdUser = await prisma.users.create({
       data: {
         empid,
         name,
@@ -152,17 +281,29 @@ export async function POST(req: NextRequest) {
         contact_number: candidateDetails.contact_no,
         password: hashedPassword,
         position,
-        date_of_joining: new Date(date_of_joining),
+        date_of_joining: joiningDate,
         status: "Active",
         is_active: "ACTIVE",
-        experience: experience || null,
-        profile_photo: candidateDetails.profile_photo || profile_photo || null,
-        role,
+        experience:
+          experience === "" || experience == null
+            ? null
+            : Number(experience),
+        profile_photo:
+          candidateDetails.profile_photo ||
+          profile_photo ||
+          null,
+
+        roleId: rbacRole.id,
+
         verified: "not_verified",
-        form_submitted: (candidate as any).form_submitted ?? false, 
+        form_submitted: candidate.form_submitted ?? false,
         employee_type: employee_type || "Full_time",
         candidate_id: candidate.candidate_id,
-        duration_months: (employee_type === "Intern" || employee_type === "Contractor") ? duration_months : null,
+        duration_months:
+          employee_type === "Intern" ||
+          employee_type === "Contractor"
+            ? duration_months ?? null
+            : null,
       },
     });
 
@@ -246,11 +387,16 @@ export async function POST(req: NextRequest) {
       data: { status: "Selected" }
     });
 
-    return NextResponse.json({
-      message: "Employee added successfully",
-      empid,
-      password, 
-    }, { status: 200 });
+    return NextResponse.json(
+      {
+        message: "Employee added successfully",
+        empid,
+        password,
+        roleId: createdUser.roleId,
+        rbacRole: rbacRole.name,
+      },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("Unable to add employee:", error);
     return NextResponse.json({ message: "Server Error" }, { status: 500 });

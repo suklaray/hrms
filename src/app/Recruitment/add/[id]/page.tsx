@@ -66,17 +66,23 @@ const AddEmployee = () => {
   const [positions, setPositions] = useState([]);
   const [candidate, setCandidate] = useState(null);
   const [formSubmitted, setFormSubmitted] = useState(false);
-  const [availableRoles, setAvailableRoles] = useState<string[]>([]);
+  const [availableRoles, setAvailableRoles] = useState<{ id: number; name: string }[]>([]);
 
   useEffect(() => {
     // Fetch positions and get current user role
-    axios.get('/api/settings/positions')
+    axios.get('/api/settings/positions?purpose=employee-create')
       .then((res) => {
         setPositions(res.data);
       })
       .catch((err) => {
         console.error('Error fetching positions:', err);
       });
+      axios.get('/api/settings/employee-types')               
+    .then((res) => {
+      const roles = res.data?.assignableRoles ?? res.data ?? [];
+      setAvailableRoles(Array.isArray(roles) ? roles : []);
+    })
+    .catch((err) => console.error('Error fetching roles:', err));
 
     if (id) {
       setLoading(true);
@@ -108,7 +114,7 @@ const AddEmployee = () => {
                     ? emp.date_of_joining.split("T")[0]
                     : "",
                   experience: emp.experience || "",
-                  role: emp.role || "",
+                  role: emp.roleId ? String(emp.roleId) : "",
                   employee_type: emp.employee_type || "",
                 }));
               }
@@ -269,12 +275,16 @@ const AddEmployee = () => {
 
     try {
       let res;
+      const payload = {
+        ...form,
+        roleId: form.role ? Number(form.role) : undefined,
+      };
       if (isEditing && existingEmployee) {
         // Update existing employee
-        res = await axios.put("/api/recruitment/add-employee", form);
+        res = await axios.put("/api/recruitment/add-employee", payload);
       } else {
         // Add new employee
-        res = await axios.post("/api/recruitment/add-employee", form);
+        res = await axios.post("/api/recruitment/add-employee", payload);
       }
 
       const data = res.data;
@@ -530,13 +540,9 @@ const AddEmployee = () => {
                         }`}
                       disabled={existingEmployee && !isEditing}
                     >
-                      <option value="" disabled>
-                        Select Role
-                      </option>
-                      {availableRoles.map((role) => (
-                        <option key={role} value={role}>
-                          {role.charAt(0).toUpperCase() + role.slice(1)}
-                        </option>
+                      <option value="" disabled>Select Role</option>
+                      {availableRoles.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name}</option>
                       ))}
                     </select>
                     {errors.role && (
