@@ -46,3 +46,51 @@ export interface BreadcrumbItem {
   label: string;
   href?: string;
 }
+// ─── Document Generation (Offer Letter, No Dues, FFD, Experience, Appraisal) ──
+
+export type DocumentFieldType =
+  | "text"
+  | "textarea"
+  | "date"
+  | "number"
+  | "currency"
+  | "select"
+  | "hr-select"
+  |"role-select"
+  |"department-select";
+
+export interface DocumentField {
+  key: string;
+  label: string;
+  type: DocumentFieldType;
+  required?: boolean;
+  placeholder?: string;
+  options?: { label: string; value: string }[];
+  helpText?: string;
+  defaultValue?: string;
+  hidden?: boolean;
+}
+
+export interface CompanyDetails {
+  name: string;
+  address: string;
+  website?: string | null;
+  phone?: string | null;
+  cin?: string | null;
+}
+
+export interface DocumentRenderValues {
+  [key: string]: unknown;
+  company?: CompanyDetails;
+}
+export interface DocumentTemplate {
+  id: string;
+  name: string;
+  permission: string;
+  title: string;
+  fileNamePattern: string;
+  fields: DocumentField[];
+  render: (values: DocumentRenderValues) => string;
+  prefill?: (record: any, user?: any) => Record<string, string>;
+}
+

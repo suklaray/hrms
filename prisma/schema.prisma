@@ -387,7 +387,20 @@ model candidates {
   ip_address            String?
   token_expiry          DateTime?
   token_first_used_at   DateTime?
-
+  ref_no  String?     @unique
+  designation          String?
+  father_name          String?
+  date_of_joining      DateTime?
+  monthly_gross_salary Decimal?  @db.Decimal(12, 2)
+  probation_period     Int?      @default(6)
+  notice_period        Int?      @default(15)
+  department           String?
+  reporting_to         String?
+  work_hours           String?
+  offer_letter_html String?            @db.LongText
+  offer_letter_sent Boolean            @default(false)
+  hr_signatory_empid  String?
+  hr_signatory        users? @relation("CandidateHRSignatory", fields: [hr_signatory_empid], references: [empid], onDelete: SetNull, onUpdate: Cascade)
   parsed_resume_id  Int?               @unique
   parsed_resume     parsed_resumes?    @relation(fields: [parsed_resume_id], references: [id])
   verified_by_user users?             @relation("CandidateVerifier", fields: [verified_by], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -614,7 +627,7 @@ model users {
   employeeProfile  employees?
   departments                departments[]
   calendar_event_visibility visible_to[]
-
+  signedCandidates candidates[] @relation("CandidateHRSignatory")
   audit_logs                 audit_logs[]
   hiring_managed_jobs job_descriptions[] @relation("JobDescriptionHiringManager")
   @@index([roleId])

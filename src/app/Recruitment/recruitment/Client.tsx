@@ -22,12 +22,15 @@ import {
   UserPlus,
   ChevronLeft,
   ChevronRight,
+  FileText,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { swalConfirm } from "@/utils/confirmDialog";
 import { formatDate, formatHHMMToAMPM } from "@/utils/dateTime";
 import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
 import { isSuperAdmin } from "@/lib/rbac";
+import DocumentGeneratorModal from "@/Components/Documents/DocumentGeneratorModal";
+import { getTemplate } from "@/lib/documents/documentRegistry";
 
 export default function CandidatesClient({
   user,
@@ -67,6 +70,9 @@ export default function CandidatesClient({
   const canVerifyCandidate = can(PERMISSION_KEYS.RECRUITMENT_VERIFY_CANDIDATE);
   const canSendMail = can(PERMISSION_KEYS.RECRUITMENT_SEND_MAIL);
   const canConvertEmployee = can(PERMISSION_KEYS.RECRUITMENT_CONVERT_EMPLOYEE);
+  const canGenerateOfferLetter = can(PERMISSION_KEYS.RECRUITMENT_GENERATE_OFFER_LETTER);
+
+  const [activeDoc, setActiveDoc] = useState<{ permission: string; record: any } | null>(null);
 
   const fetchCandidates = async () => {
     try {
@@ -809,6 +815,22 @@ export default function CandidatesClient({
                                 </button>
                               </Link>
 
+                              {/* Generate Offer Letter */}
+                              {canGenerateOfferLetter && (
+                                <button
+                                  onClick={() =>
+                                    setActiveDoc({
+                                      permission: PERMISSION_KEYS.RECRUITMENT_GENERATE_OFFER_LETTER,
+                                      record: candidate,
+                                    })
+                                  }
+                                  className="p-2 text-indigo-600 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                                  title="Generate Offer Letter"
+                                >
+                                  <FileText className="w-4 h-4" />
+                                </button>
+                              )}
+
                               {/* Add as Employee: Only if user has RECRUITMENT_CONVERT_EMPLOYEE */}
                               {canConvertEmployee && (
                                 <div className="group relative inline-block">
@@ -906,6 +928,19 @@ export default function CandidatesClient({
           </div>
         </div>
       </div>
+      {activeDoc && (() => {
+        const t = getTemplate(activeDoc.permission);
+        if (!t) return null;
+        return (
+          <DocumentGeneratorModal
+            template={t}
+            record={activeDoc.record}
+            user={user}
+            onClose={() => setActiveDoc(null)}
+            onSaved={fetchCandidates}
+          />
+        );
+      })()}
     </>
   );
 }

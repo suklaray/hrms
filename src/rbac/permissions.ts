@@ -84,6 +84,7 @@ export const PERMISSIONS = {
     CONVERT_EMPLOYEE: "recruitment.convert_employee",
     APPLICATIONS_VIEW: "recruitment.applications_view",
     ANALYTICS: "recruitment.analytics",
+    GENERATE_OFFER_LETTER: "recruitment.generate_offer_letter",
   },
 
   JD: {
@@ -533,6 +534,13 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     description: "View recruitment metrics, hiring funnels, and pipeline analytics",
     module: "recruitment",
     action: "analytics",
+  },
+  {
+    key: PERMISSIONS.RECRUITMENT.GENERATE_OFFER_LETTER,
+    name: "Generate Offer Letter",
+    description: "Generate and download offer letters for candidates",
+    module: "recruitment",
+    action: "generate_offer_letter",
   },
   // Job Descriptions (JD)
   {
