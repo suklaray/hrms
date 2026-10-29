@@ -164,6 +164,14 @@ export async function PUT(req: NextRequest) {
       },
     });
 
+    // Keep candidates table in sync
+    if (joiningDate) {
+      await prisma.candidates.updateMany({
+        where: { email },
+        data: { date_of_joining: joiningDate },
+      });
+    }
+
     return NextResponse.json(
       {
         message: "Employee updated successfully",
@@ -384,7 +392,10 @@ export async function POST(req: NextRequest) {
 
     await prisma.candidates.update({
       where: { candidate_id: candidate.candidate_id },
-      data: { status: "Selected" }
+      data: {
+        status: "Selected",
+        date_of_joining: joiningDate,
+      },
     });
 
     return NextResponse.json(

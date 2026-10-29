@@ -117,6 +117,15 @@ const AddEmployee = () => {
                   role: emp.roleId ? String(emp.roleId) : "",
                   employee_type: emp.employee_type || "",
                 }));
+              } else {
+                // Pre-fill date_of_joining from candidates table if not yet an employee
+                const candidateJoining = res.data?.date_of_joining;
+                if (candidateJoining) {
+                  setForm((prev) => ({
+                    ...prev,
+                    date_of_joining: candidateJoining.split("T")[0],
+                  }));
+                }
               }
               setLoading(false);
             })
