@@ -12,11 +12,11 @@ type DayRow = {
   day_type: "Weekend" | "Weekday";
   is_weekend: boolean;
   attendance_status:
-    | "Present"
-    | "Absent"
-    | "AutoCheckout"
-    | "Holiday"
-    | "Weekend";
+  | "Present"
+  | "Absent"
+  | "AutoCheckout"
+  | "Holiday"
+  | "Weekend";
   check_in: Date | null;
   last_check_in: Date | null;
   check_out: Date | null;
@@ -220,6 +220,7 @@ export async function GET(
         name: true,
         email: true,
         company_id: true,
+        date_of_joining: true,
       },
     });
 
@@ -238,6 +239,38 @@ export async function GET(
     }
 
     const companyId = user.company_id;
+
+    if (!user.date_of_joining) {
+      return NextResponse.json(
+        { error: "Employee joining date is not configured" },
+        { status: 400 }
+      );
+    }
+
+    const joiningDate = new Date(user.date_of_joining);
+
+    if (Number.isNaN(joiningDate.getTime())) {
+      return NextResponse.json(
+        { error: "Invalid employee joining date" },
+        { status: 400 }
+      );
+    }
+
+    // Normalize joining date to midnight UTC.
+    const joiningDateStart = new Date(
+      Date.UTC(
+        joiningDate.getUTCFullYear(),
+        joiningDate.getUTCMonth(),
+        joiningDate.getUTCDate()
+      )
+    );
+
+    // Use whichever date is later:
+    // employee joining date or selected month's first day.
+    const effectiveStart =
+      joiningDateStart > monthStart
+        ? joiningDateStart
+        : monthStart;
 
     // ─── 2. Fetch attendance cutoff configuration ─────────────
 
@@ -266,7 +299,7 @@ export async function GET(
         company_id: companyId,
         calendar_date: {
           date: {
-            gte: monthStart,
+            gte: effectiveStart,
             lt: endExclusive,
           },
         },
@@ -328,24 +361,24 @@ export async function GET(
 
     const regularizations = canReviewRegularization
       ? await prisma.attendance_regularization.findMany({
-          where: {
-            empid,
-            attendance_date: {
-              gte: monthStart,
-              lt: endExclusive,
-            },
+        where: {
+          empid,
+          attendance_date: {
+            gte: monthStart,
+            lt: endExclusive,
           },
-          select: {
-            id: true,
-            attendance_date: true,
-            check_in_time: true,
-            requested_checkout: true,
-            reason: true,
-            status: true,
-            rejection_reason: true,
-            created_at: true,
-          },
-        })
+        },
+        select: {
+          id: true,
+          attendance_date: true,
+          check_in_time: true,
+          requested_checkout: true,
+          reason: true,
+          status: true,
+          rejection_reason: true,
+          created_at: true,
+        },
+      })
       : [];
 
     const regByDate = new Map<string, any>();
@@ -405,26 +438,26 @@ export async function GET(
 
       const firstCheckIn = validCheckIns.length
         ? new Date(
-            Math.min(
-              ...validCheckIns.map((d) => d.getTime())
-            )
+          Math.min(
+            ...validCheckIns.map((d) => d.getTime())
           )
+        )
         : null;
 
       const lastCheckIn = validCheckIns.length
         ? new Date(
-            Math.max(
-              ...validCheckIns.map((d) => d.getTime())
-            )
+          Math.max(
+            ...validCheckIns.map((d) => d.getTime())
           )
+        )
         : null;
 
       const lastCheckOut = validCheckOuts.length
         ? new Date(
-            Math.max(
-              ...validCheckOuts.map((d) => d.getTime())
-            )
+          Math.max(
+            ...validCheckOuts.map((d) => d.getTime())
           )
+        )
         : null;
 
       const login_status = getLoginStatus(sessions);
@@ -524,12 +557,12 @@ export async function GET(
 
         event: ev
           ? {
-              id: ev.id,
-              title: ev.title,
-              description: ev.description,
-              event_type: ev.event_type,
-              applies: eventApplies,
-            }
+            id: ev.id,
+            title: ev.title,
+            description: ev.description,
+            event_type: ev.event_type,
+            applies: eventApplies,
+          }
           : null,
 
         regularization: regByDate.get(isoDate) ?? null,

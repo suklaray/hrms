@@ -104,6 +104,7 @@ export async function GET(req: NextRequest) {
         role: true,
         position: true,
         company_id: true,
+        date_of_joining: true,
       },
     });
     if (!user) {
@@ -116,12 +117,39 @@ export async function GET(req: NextRequest) {
       );
     }
     const companyId = user.company_id;
+    if (!user.date_of_joining) {
+      return NextResponse.json(
+        { message: "Employee joining date is not configured" },
+        { status: 400 }
+      );
+    }
 
+    const joiningDate = new Date(user.date_of_joining);
+
+    if (Number.isNaN(joiningDate.getTime())) {
+      return NextResponse.json(
+        { message: "Invalid employee joining date" },
+        { status: 400 }
+      );
+    }
+
+    // Normalize the joining date to midnight UTC.
+    const joiningDateStart = new Date(
+      Date.UTC(
+        joiningDate.getUTCFullYear(),
+        joiningDate.getUTCMonth(),
+        joiningDate.getUTCDate()
+      )
+    );
+
+    // Do not include any dates before the employee joined.
+    const effectiveStart =
+      joiningDateStart > monthStart ? joiningDateStart : monthStart;
     // ─── Calendar rows for the month ────────────────────────
     const calendarRows = await prisma.calendar.findMany({
       where: {
         company_id: companyId,
-        calendar_date: { date: { gte: monthStart, lte: effectiveEnd } },
+        calendar_date: { date: { gte: effectiveStart, lte: effectiveEnd } },
       },
       include: {
         calendar_date: true,
@@ -134,7 +162,7 @@ export async function GET(req: NextRequest) {
 
     // ─── Attendance by DATE ─────────────────────────────────
     const attendanceRows = await prisma.attendance.findMany({
-      where: { empid, date: { gte: monthStart, lte: effectiveEnd } },
+      where: { empid, date: { gte: effectiveStart, lte: effectiveEnd } },
       orderBy: { check_in: "asc" },
     });
 
@@ -148,7 +176,7 @@ export async function GET(req: NextRequest) {
 
     // ─── Regularizations ────────────────────────────────────
     const regularizations = await prisma.attendance_regularization.findMany({
-      where: { empid, attendance_date: { gte: monthStart, lte: effectiveEnd } },
+      where: { empid, attendance_date: { gte: effectiveStart, lte: effectiveEnd } },
       select: {
         id: true,
         attendance_date: true,

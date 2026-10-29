@@ -117,61 +117,7 @@ function MyAttendance({
         }
         return workingDays;
     };
-
-    const getAttendanceWithMissingDays = () => {
-        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-
-        // Convert backend attendance into a map for quick lookup
-        const attendanceMap = new Map(
-            attendance.map(record => {
-                const [day, month, year] = record.date.split('-');
-
-                const isoDate = `${day}-${month}-${year}`;
-
-                return [isoDate, record];
-            })
-        );
-        console.log('Attendance Map:', attendanceMap); // Debugging line
-        const result = [];
-
-        for (let day = 1; day <= daysInMonth; day++) {
-            const dateObj = new Date(currentYear, currentMonth, day);
-
-            // Don't show future dates for current month
-            const today = new Date();
-            if (
-                currentYear === today.getFullYear() &&
-                currentMonth === today.getMonth() &&
-                day > today.getDate()
-            ) {
-                break;
-            }
-            const dateString =
-                `${String(day).padStart(2, '0')}-${String(currentMonth + 1).padStart(2, '0')}-${currentYear}`;
-            if (attendanceMap.has(dateString)) {
-                result.push(attendanceMap.get(dateString));
-            } else {
-                const dayOfWeek = dateObj.getDay();
-
-                result.push({
-                    date: dateString,
-                    first_check_in: null,
-                    last_check_in: null,
-                    check_out: null,
-                    total_hours: null,
-                    login_status: 'Logged Out',
-                    attendance_status:
-                        dayOfWeek === 0 || dayOfWeek === 6
-                            ? 'Weekend'
-                            : 'Absent',
-                    regularization: absentRegMap[dateString] || null,
-                });
-            }
-        }
-
-        return result.reverse(); // Reverse to show latest dates first
-    };
-    const attendanceData = getAttendanceWithMissingDays();
+    const attendanceData = attendance;
     const presentDays = attendanceData.filter(
         record =>
             record.attendance_status === 'Present' ||
