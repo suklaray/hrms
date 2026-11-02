@@ -1930,8 +1930,12 @@ const handleDownloadExperienceLetter = async () => {
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
+                              disabled={expLetterLocked || expLetterSaving || expLetterSending}
                               onClick={resetExpLetterToTemplate}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md"
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md ${expLetterLocked || expLetterSaving || expLetterSending
+                                  ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                                }`}
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               Reset to template
