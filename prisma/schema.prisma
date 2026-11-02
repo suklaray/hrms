@@ -452,6 +452,13 @@ model employees {
   aadhar_number                                 String?
   pan_number                                    String?
   highest_qualification                         String?
+  isExit                                        Boolean                @default(false) @map("is_exit")
+  exitDate                                      DateTime?              @map("exit_date")
+  exitReason                                    String?                @map("exit_reason")
+  experience_letter_html                        String?                @map("experience_letter_html") @db.LongText
+  experience_letter_ref_no                      String?                @map("experience_letter_ref_no")
+  experience_letter_date                        DateTime?              @map("experience_letter_date") @db.DateTime(3)   
+  experience_letter_sent_at                     DateTime?              @map("experience_letter_sent_at") @db.DateTime(3)  
   addresses                                     addresses[]
   bank_details                                  bank_details[]
   compliance_documents                          compliance_documents[]

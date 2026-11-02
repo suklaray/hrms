@@ -21,7 +21,7 @@ import {
     RefreshCw,
     Search,
     ShieldCheck,
-    Trash2,
+    Lock,
     Users,
 } from "lucide-react";
 
@@ -610,9 +610,9 @@ function EmployeeListPage({
                                                                 <button
                                                                     onClick={() => handleDelete(emp.id)}
                                                                     className="p-1.5 text-red-600 hover:text-red-800 hover:bg-red-50 rounded border border-red-200 transition-colors cursor-pointer"
-                                                                    title="Deactivate / Delete Employee"
+                                                                    title="Deactivate / Lock Employee"
                                                                 >
-                                                                    <Trash2 size={13} />
+                                                                    <Lock size={13} />
                                                                 </button>
                                                             )}
                                                         </div>

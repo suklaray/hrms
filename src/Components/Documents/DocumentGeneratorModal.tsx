@@ -8,6 +8,7 @@ import { DocumentTemplate } from "@/types";
 import { formatOrdinalDate } from "@/utils/dateTime";   // single source of truth
 import { swalConfirm } from "@/utils/confirmDialog";
 import { paginatePdf } from "paginate-pdf";
+import { htmlToPdfBase64, getBase64ImageFromUrl } from "@/utils/pdf";
 interface HrOption {
   empid: string;
   name: string;
@@ -46,61 +47,6 @@ interface CompanyDetails {
   website?: string | null;
   phone?: string | null;
   cin?: string | null;
-}
-async function getBase64ImageFromUrl(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Failed to load image");
-  const blob = await res.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("load", () => resolve(reader.result as string), false);
-    reader.onerror = () => reject(new Error("Failed to read image"));
-    reader.readAsDataURL(blob);
-  });
-}
-async function htmlToPdfBase64(html: string): Promise<string> {
-  // Full HTML document so the preview's own <style> tags apply
-  const doc = `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Offer Letter</title></head>
-<body style="margin:0;padding:0;background:#fff;">${html}</body>
-</html>`;
-
-  const container = document.createElement("div");
-  container.style.position = "fixed";
-  container.style.left = "-99999px";
-  container.style.top = "0";
-  container.style.width = "794px";
-  container.style.background = "#fff";
-  container.innerHTML = doc;
-  document.body.appendChild(container);
-
-  try {
-    // wait for images
-    const imgs = Array.from(container.querySelectorAll("img"));
-    await Promise.all(imgs.map((img) =>
-      new Promise<void>((res) => {
-        if (img.complete) return res();
-        img.onload = () => res();
-        img.onerror = () => res();
-      })
-    ));
-
-    const result = await paginatePdf(container, {
-      save: false,
-      format: "a4",
-      marginMm: 15,
-      scale: 2,
-    });
-
-    const blob = result.blob();
-    const buf = new Uint8Array(await blob.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < buf.length; i++) binary += String.fromCharCode(buf[i]);
-    return btoa(binary);
-  } finally {
-    document.body.removeChild(container);
-  }
 }
 function hydrateValuesFromRow(row: any, prev: Record<string, string>) {
   const s = (v: any) => (v == null ? "" : String(v));
@@ -606,37 +552,43 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       cancelled = true;
     };
   }, []);
-  // 🆕 Preview re-renders whenever values change too, so async ref_no /
-  //    letterDate (and anything loaded after the modal opened) is reflected.
+  // A) Seed the preview when the modal opens, mode changes, template/company
+  //    load, or a saved doc is restored. Runs once per "seed event".
   useEffect(() => {
-    if (mode === "preview" && previewRef.current) {
-      if (richHtml !== null) {
-        previewRef.current.innerHTML = richHtml;
-        return;
-      }
+    if (mode !== "preview" || !previewRef.current) return;
 
-      if (template.id === "offerLetter" && !company) {
-        previewRef.current.innerHTML = "<p>Loading company details...</p>";
-        return;
-      }
-
-      previewRef.current.innerHTML = template.render({
-        ...values,
-        ...(company ? { company } : {}),
-      });
+    if (richHtml !== null) {
+      // There is already an authored version — paint it once.
+      previewRef.current.innerHTML = richHtml;
+      return;
     }
-  }, [mode, values, richHtml, company, template]);
 
+    if (template.id === "offerLetter" && !company) {
+      previewRef.current.innerHTML = "<p>Loading company details...</p>";
+      return;
+    }
+
+    previewRef.current.innerHTML = template.render({
+      ...values,
+      ...(company ? { company } : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, template, company, hydrated]);   // <-- intentionally NOT values / richHtml
+  useEffect(() => {
+    if (mode !== "preview" || !previewRef.current) return;
+    if (richHtml !== null) return;             // user has manual edits → don't clobber
+    if (template.id === "offerLetter" && !company) return; // still loading
+
+    previewRef.current.innerHTML = template.render({
+      ...values,
+      ...(company ? { company } : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values]);
   const handlePreviewInput = () => {
-    if (locked) return;
-    if (previewRef.current) {
-      previewRef.current.innerHTML = template.render({
-        ...values,
-        ...(company ? { company } : {}),
-      });
-    }
-  };
-
+  if (locked || !previewRef.current) return;
+  setRichHtml(previewRef.current.innerHTML);
+};
   function validate(): boolean {
     if (richHtml !== null) return true;
     const visible = template.fields.filter((f) => !f.hidden);

@@ -33,6 +33,7 @@ export const PERMISSIONS = {
     SEND_CREDENTIALS: "employee.send_credentials",
     RESET_PASSWORD: "employee.reset_password",
     EXPORT: "employee.export",
+    EXIT:"employee.exit_employee",
   },
 
   ATTENDANCE: {
@@ -71,6 +72,8 @@ export const PERMISSIONS = {
     INITIATE: "payslip.initiate",
     DISBURSED: "payslip.disbursed",
     VIEW_OWN: "payslip.view_own",
+    GENERATE_FNF_SETTLEMENT: "payslip.generate_fnf_settlement",
+    GENERATE_EXPERIENCE_LETTER:"payslip.generate_experience_letter"
   },
 
   RECRUITMENT: {
@@ -271,7 +274,13 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     module: "employee",
     action: "export_excel",
   },
-
+  {
+    key: PERMISSIONS.EMPLOYEE.EXIT,
+    name: "Exit Employee",
+    description: "Exit Employee From Its Service",
+    module: "employee",
+    action: "exit_employee",
+  },
   // Attendance
   {
     key: PERMISSIONS.ATTENDANCE.VIEW,
@@ -461,8 +470,20 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     module: "payslip",
     action: "disbursed",
   },
-
-
+  {
+   key:PERMISSIONS.PAYSLIP.GENERATE_FNF_SETTLEMENT,
+   name:"Full and Final Settlement",
+   description:"Generate full and final settlement statements",
+   module:"payslip",
+   action:"generate_fnf_settlement",
+  },
+  {
+   key:PERMISSIONS.PAYSLIP.GENERATE_EXPERIENCE_LETTER,
+   name:"Experience Letter",
+   description:"Generate Experience Letter",
+   module:"payslip",
+   action:"generate_experience_letter",
+  },
 
   // Recruitment
   {
