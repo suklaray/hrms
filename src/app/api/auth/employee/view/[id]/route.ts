@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { checkAuth } from "@/lib/apiAuth";
 import { PERMISSION_KEYS } from "@/lib/rbacPermissions";
+import { canReviewEmployeeExit } from "@/lib/employeeExitAccess";
 
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
 
@@ -10,6 +11,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const auth = await checkAuth(req, [
     PERMISSION_KEYS.EMPLOYEE_VIEW,
     PERMISSION_KEYS.EMPLOYEE_EDIT,
+    PERMISSION_KEYS.EMPLOYEE_EXIT,
+    PERMISSION_KEYS.EMPLOYEE_EXIT_APPROVE,
     PERMISSION_KEYS.COMPLIANCE_REQUEST_RESUBMISSION
   ]);
   if ("error" in auth) return auth.error;
@@ -30,6 +33,38 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       where: { email: user.email },
     });
 
+    let canReviewExit = false;
+    const requesterUserId = Number(employee?.exitRequestedBy);
+    const reviewerUserId = Number(auth.user.id);
+    if (
+      employee?.exitApprovalStatus === "PENDING" &&
+      Number.isSafeInteger(requesterUserId) &&
+      Number.isSafeInteger(reviewerUserId)
+    ) {
+      const [reviewer, requester, roles] = await Promise.all([
+        prisma.users.findUnique({
+          where: { id: reviewerUserId },
+          select: { id: true, roleId: true },
+        }),
+        prisma.users.findUnique({
+          where: { id: requesterUserId },
+          select: { id: true, roleId: true },
+        }),
+        prisma.role.findMany({ select: { id: true, parentId: true } }),
+      ]);
+
+      canReviewExit =
+        reviewer != null &&
+        requester != null &&
+        canReviewEmployeeExit(
+          String(reviewer.id),
+          String(requester.id),
+          reviewer.roleId,
+          requester.roleId,
+          roles
+        );
+    }
+
     let addresses = [];
     let bankDetails = [];
 
@@ -48,6 +83,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     return NextResponse.json({
       user: safeUser,
       employee: employee || null,
+      canReviewExit,
       addresses,
       bankDetails,
     }, { status: 200 });

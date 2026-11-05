@@ -77,28 +77,9 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
       required: true,
     },
     {
-      key: "separationType",
-      label: "Separation Type",
-      type: "select",
-      required: true,
-      options: [
-        { label: "Resignation", value: "Resignation" },
-        { label: "Termination", value: "Termination" },
-        { label: "Retirement", value: "Retirement" },
-        { label: "End of Contract", value: "End of Contract" },
-        { label: "Other", value: "Other" },
-      ],
-    },
-    {
       key: "separationReason",
       label: "Reason for Separation",
       type: "textarea",
-      required: true,
-    },
-    {
-      key: "reportingManager",
-      label: "Reporting Manager",
-      type: "text",
       required: true,
     },
 
@@ -113,6 +94,13 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     {
       key: "salaryPayable",
       label: "Salary Payable (Rs.)",
+      type: "currency",
+      required: true,
+      defaultValue: "0",
+    },
+    {
+      key: "pastSalaryArrears",
+      label: "Past Salary Arrears (Rs.)",
       type: "currency",
       required: true,
       defaultValue: "0",
@@ -182,13 +170,6 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
       required: true,
     },
     {
-      key: "transactionDetails",
-      label: "Transaction Details",
-      type: "text",
-      placeholder: "e.g. UTR number and payment date",
-      required: true,
-    },
-    {
       key: "authorizedSignatory",
       label: "Authorized Signatory",
       type: "hr-select",
@@ -208,9 +189,9 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     lastWorkingDay: employee?.last_working_day
       ? String(employee.last_working_day).split("T")[0]
       : "",
-    reportingManager: employee?.reporting_manager ?? "",
     authorizedSignatory: user?.name ?? "",
     salaryPayable: "0",
+    pastSalaryArrears: "0",
     leaveEncashment: "0",
     bonusIncentive: "0",
     overtime: "0",
@@ -266,7 +247,14 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
 
     const companyName = esc(company.name || "");
     const companyAddress = esc(company.address || "");
-    const companyWebsite = esc(company.website || "");
+    const companyWebsiteUrl = company.website
+      ? company.website.startsWith("http")
+        ? esc(company.website)
+        : `https://${esc(company.website)}`
+      : "";
+    const displayWebsite = esc(
+      (company.website || "").replace(/^https?:\/\//i, "")
+    );
     const companyPhone = esc(company.phone || "");
     const companyCin = esc(company.cin || "");
 
@@ -277,12 +265,82 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     const department = esc(v("department"));
     const designation = esc(v("designation"));
     const employmentType = esc(v("employmentType"));
-    const separationType = esc(v("separationType"));
     const separationReason = esc(v("separationReason"));
-    const reportingManager = esc(v("reportingManager"));
     const amountInWords = esc(v("amountInWords"));
-    const transactionDetails = esc(v("transactionDetails"));
     const authorizedSignatory = esc(v("authorizedSignatory"));
+    const paidLeaveRows = Array.isArray(values.paidLeaveBreakdown)
+      ? values.paidLeaveBreakdown.filter(
+          (row): row is Record<string, unknown> =>
+            typeof row === "object" && row !== null && !Array.isArray(row)
+        )
+      : [];
+    const paidLeaveSection =
+      paidLeaveRows.length > 0
+        ? `
+  <div class="fnf-section-title">Paid Leave Balance</div>
+  <p>Balance as of ${esc(v("leaveBalanceAsOf"))}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Leave Type</th>
+        <th>Assigned</th>
+        <th>Used</th>
+        <th>Remaining</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${paidLeaveRows
+        .map(
+          (row) => `
+      <tr>
+        <td>${esc(String(row.leaveType ?? ""))}</td>
+        <td>${esc(String(row.totalDays ?? 0))}</td>
+        <td>${esc(String(row.usedDays ?? 0))}</td>
+        <td>${esc(String(row.remainingDays ?? 0))}</td>
+      </tr>`
+        )
+        .join("")}
+    </tbody>
+  </table>`
+        : "";
+    const pastPayrollRows = Array.isArray(values.pastPayrollBreakdown)
+      ? values.pastPayrollBreakdown.filter(
+          (row): row is Record<string, unknown> =>
+            typeof row === "object" && row !== null && !Array.isArray(row)
+        )
+      : [];
+    const pastPayrollSection =
+      pastPayrollRows.length > 0
+        ? `
+  <div class="fnf-section-title">Past Unpaid Payroll Details</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Period / Status</th>
+        <th>Attendance / Calendar</th>
+        <th>Gross / Deductions / Net / Bonus</th>
+        <th class="amount">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${pastPayrollRows
+        .map(
+          (row) => `
+      <tr>
+        <td>${esc(String(row.period ?? ""))}<br />${esc(String(row.status ?? "Unpaid"))}</td>
+        <td>Worked ${esc(String(row.daysWorked ?? 0))} / ${esc(String(row.totalWorkingDays ?? 0))}<br />
+          Absent ${esc(String(row.daysAbsent ?? 0))}; weekends ${esc(String(row.weekends ?? 0))}<br />
+          Overtime ${esc(String(row.overtimeHours ?? 0))} hours</td>
+        <td>Gross Rs. ${esc(String(row.grossSalary ?? "0"))}<br />
+          Deductions Rs. ${esc(String(row.totalDeduction ?? "0"))}<br />
+          Net Rs. ${esc(String(row.netSalary ?? "0"))}; bonus Rs. ${esc(String(row.bonusAmount ?? "0"))}</td>
+        <td class="amount">Rs. ${esc(String(row.amount ?? "0"))}/-</td>
+      </tr>`
+        )
+        .join("")}
+    </tbody>
+  </table>`
+        : "";
 
     return `
 <style>
@@ -293,24 +351,62 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     color: #000;
     background: #fff;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
   }
 
   .fnf-header {
     display: grid;
-    grid-template-columns: 1fr 2fr;
-    gap: 20px;
-    align-items: start;
-    margin-bottom: 42px;
+    grid-template-columns: minmax(0, 1fr) 82px minmax(0, 2fr);
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-bottom: 30px;
+  }
+
+  .fnf-header > div {
+    min-width: 0;
+    box-sizing: border-box;
   }
 
   .fnf-reference {
     line-height: 1.6;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .fnf-header > div:nth-child(2) {
+    display: flex;
+    justify-content: center;
+    align-items: center;
   }
 
   .fnf-company {
+    min-width: 0;
     text-align: left;
     line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .fnf-company-name {
+    font-weight: bold;
+    font-size: 11pt;
+    overflow-wrap: anywhere;
+  }
+
+  .offer-logo {
+    width: 82px;
+    height: 100px;
+    max-width: 100%;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
   }
 
   .fnf-company-name {
@@ -413,14 +509,15 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
       <div><strong>REF NO:</strong> ${referenceNo}</div>
       <div><strong>DATE:</strong> ${date("letterDate")}</div>
     </div>
-
+    <div>
+      <img class="offer-logo" src="/LOGO.png" alt="Company Logo" />
+    </div>
     <div class="fnf-company">
       <div class="fnf-company-name">${companyName}</div>
       <strong>${companyAddress}</strong><br />
-      Website:
-      <a href="${companyWebsite}" target="_blank" rel="noopener noreferrer">
-        ${(company.website || "").replace(/^https?:\/\//i, "")}
-      </a><br />
+      ${companyWebsiteUrl
+        ? `Website: <a href="${companyWebsiteUrl}" target="_blank" rel="noopener noreferrer">${displayWebsite}</a><br />`
+        : ""}
       M- ${companyPhone}<br /><br />
       <strong>CIN: ${companyCin}</strong>
     </div>
@@ -447,9 +544,7 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
       <tr><td>Employment Type</td><td>${employmentType}</td></tr>
       <tr><td>Date of Joining</td><td>${date("joiningDate")}</td></tr>
       <tr><td>Last Working Day</td><td>${date("lastWorkingDay")}</td></tr>
-      <tr><td>Separation Type</td><td>${separationType}</td></tr>
       <tr><td>Reason for Separation</td><td>${separationReason}</td></tr>
-      <tr><td>Reporting Manager</td><td>${reportingManager}</td></tr>
     </tbody>
   </table>
 
@@ -466,12 +561,17 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     <tbody>
       <tr>
         <td>Salary Payable</td>
-        <td>${salaryPeriod}</td>
+        <td>${salaryPeriod}<br />${esc(v("salaryPayableBasis"))}</td>
         <td class="amount">${money("salaryPayable")}</td>
       </tr>
       <tr>
+        <td>Past Salary Arrears</td>
+        <td>Unpaid prior payroll periods; details follow</td>
+        <td class="amount">${money("pastSalaryArrears")}</td>
+      </tr>
+      <tr>
         <td>Leave Encashment</td>
-        <td>As applicable</td>
+        <td>${esc(v("leaveEncashmentBasis") || "No eligible leave encashed")}</td>
         <td class="amount">${money("leaveEncashment")}</td>
       </tr>
       <tr>
@@ -501,6 +601,10 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
     </tbody>
   </table>
 
+  ${paidLeaveSection}
+
+  ${pastPayrollSection}
+
   <div class="fnf-section-title">Settlement Summary</div>
 
   <table class="summary-table">
@@ -520,10 +624,6 @@ export const fullAndFinalSettlementTemplate: DocumentTemplate = {
       <tr>
         <td>Amount in Words</td>
         <td>${amountInWords}</td>
-      </tr>
-      <tr>
-        <td>Transaction Details</td>
-        <td>${transactionDetails}</td>
       </tr>
     </tbody>
   </table>

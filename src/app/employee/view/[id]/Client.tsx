@@ -40,6 +40,8 @@ interface EmployeeRecord {
   isExit?: boolean;
   exitDate?: string | null;
   exitReason?: string | null;
+  exitApprovalStatus?: "PENDING" | "REJECTED" | "APPROVED" | null;
+  exitRejectionReason?: string | null;
   experience_letter_html?: string | null;
   experience_letter_ref_no?: string | null;
   experience_letter_date?: string | null;
@@ -107,6 +109,7 @@ interface BankDetailRecord {
 interface EmployeeData {
   user?: EmployeeUser;
   employee?: EmployeeRecord;
+  canReviewExit?: boolean;
   addresses?: AddressRecord[];
   bankDetails?: BankDetailRecord[];
   [key: string]: unknown;
@@ -153,6 +156,8 @@ function ViewEmployee({
   const [exitDate, setExitDate] = useState("");
   const [exitReason, setExitReason] = useState("");
   const [isSavingExit, setIsSavingExit] = useState(false);
+  const [exitReviewReason, setExitReviewReason] = useState("");
+  const [showExitRejectForm, setShowExitRejectForm] = useState(false);
   const [expLetterOpen, setExpLetterOpen] = useState(false);
   const [expLetterHtml, setExpLetterHtml] = useState<string | null>(null);
   const [expLetterDirty, setExpLetterDirty] = useState(false);
@@ -596,7 +601,7 @@ const handleDownloadExperienceLetter = async () => {
     }
 
     const confirmed = await swalConfirm(
-      `Confirm employee exit for ${name || empid}?\n\nExit date: ${exitDate}\nReason: ${exitReason}`
+      `Submit an employee exit request for ${name || empid}?\n\nExit date: ${exitDate}\nReason: ${exitReason}`
     );
 
     if (!confirmed) return;
@@ -618,22 +623,77 @@ const handleDownloadExperienceLetter = async () => {
 
         return {
           ...prev,
+          canReviewExit: false,
           employee: {
             ...prev.employee,
-            isExit: true,
-            exitDate: response.data.employee?.exitDate || exitDate,
-            exitReason: response.data.employee?.exitReason || exitReason.trim(),
+            ...response.data.employee,
           },
         };
       });
 
       setShowExitForm(false);
-      toast.success("Employee exit recorded successfully.");
+      toast.success("Employee exit request sent for approval.");
     } catch (error: any) {
       toast.error(
         error?.response?.data?.error ||
         error?.response?.data?.message ||
         "Failed to record employee exit."
+      );
+    } finally {
+      setIsSavingExit(false);
+    }
+  };
+  const handleExitReview = async (action: "approve" | "reject") => {
+    if (!empid) {
+      toast.error("Employee ID is missing.");
+      return;
+    }
+    if (action === "reject" && !exitReviewReason.trim()) {
+      toast.error("Please provide a reason for rejection.");
+      return;
+    }
+
+    if (action === "approve") {
+      const confirmed = await swalConfirm(
+        `Approve the exit request for ${name || empid}? The employee account will be deactivated.`
+      );
+      if (!confirmed) return;
+    }
+
+    setIsSavingExit(true);
+    try {
+      const response = await axios.patch(
+        `/api/hr/employees/exit/${encodeURIComponent(empid)}`,
+        {
+          action,
+          rejectionReason: action === "reject" ? exitReviewReason.trim() : undefined,
+        },
+        { withCredentials: true }
+      );
+
+      setData((prev) => {
+        if (!prev?.employee) return prev;
+        return {
+          ...prev,
+          employee: {
+            ...prev.employee,
+            ...response.data.employee,
+          },
+        };
+      });
+      setShowExitRejectForm(false);
+      setExitReviewReason("");
+      toast.success(response.data.message || "Exit request updated.");
+    } catch (error: unknown) {
+      const errorMessage = axios.isAxiosError<{
+        error?: string;
+        message?: string;
+      }>(error)
+        ? error.response?.data?.error || error.response?.data?.message
+        : undefined;
+      toast.error(
+        errorMessage ||
+          "Failed to review employee exit request."
       );
     } finally {
       setIsSavingExit(false);
@@ -1005,22 +1065,32 @@ const handleDownloadExperienceLetter = async () => {
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
                       {/* Exit Employee */}
-                      {!employees?.isExit && hasPerm("employee.exit_employee") && (
+                      {!employees?.isExit &&
+                        employees?.exitApprovalStatus !== "PENDING" &&
+                        hasPerm(PERMISSION_KEYS.EMPLOYEE_EXIT) && (
                         <button
                           type="button"
                           onClick={() => {
-                            setExitDate(new Date().toISOString().slice(0, 10));
+                            const priorDate = employees?.exitDate
+                              ? new Date(employees.exitDate).toISOString().slice(0, 10)
+                              : "";
+                            setExitDate(priorDate || new Date().toISOString().slice(0, 10));
+                            setExitReason(employees?.exitReason || "");
                             setShowExitForm(true);
                           }}
                           className="px-3 py-1.5 text-[11px] font-medium rounded-md bg-red-600 text-white hover:bg-red-700"
                         >
-                          Exit Employee
+                          {employees?.exitApprovalStatus === "REJECTED"
+                            ? "Resubmit Exit Request"
+                            : "Request Employee Exit"}
                         </button>
                       )}
                       
                       {/* Full & Final Settlement: only after exit */}
                       {employees?.isExit === true &&
-                        hasPerm(PERMISSIONS.PAYSLIP.GENERATE_FNF_SETTLEMENT) && (
+                        (hasPerm(PERMISSIONS.PAYSLIP.GENERATE_FNF_SETTLEMENT) ||
+                          hasPerm(PERMISSION_KEYS.PAYSLIP_INITIATE) ||
+                          hasPerm(PERMISSION_KEYS.PAYSLIP_DISBURSED)) && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1092,6 +1162,113 @@ const handleDownloadExperienceLetter = async () => {
                       )}
                     </div>
               </div>
+
+              {!employees?.isExit &&
+                (employees?.exitApprovalStatus === "PENDING" ||
+                  employees?.exitApprovalStatus === "REJECTED") && (
+                  <div
+                    className={`mt-3 border p-3 ${
+                      employees.exitApprovalStatus === "PENDING"
+                        ? "border-amber-300 bg-amber-50"
+                        : "border-red-300 bg-red-50"
+                    }`}
+                  >
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p
+                          className={`text-sm font-semibold ${
+                            employees.exitApprovalStatus === "PENDING"
+                              ? "text-amber-900"
+                              : "text-red-900"
+                          }`}
+                        >
+                          {employees.exitApprovalStatus === "PENDING"
+                            ? "Exit request pending approval"
+                            : "Exit request rejected"}
+                        </p>
+                        {employees.exitApprovalStatus === "REJECTED" &&
+                          employees.exitRejectionReason && (
+                            <p className="mt-1 text-xs text-red-800">
+                              Reason: {employees.exitRejectionReason}
+                            </p>
+                          )}
+                        {employees.exitDate && (
+                          <p className="mt-1 text-xs text-gray-700">
+                            Requested exit date: {employees.exitDate.slice(0, 10)}
+                          </p>
+                        )}
+                        {employees.exitReason && (
+                          <p className="mt-1 text-xs text-gray-700">
+                            Request reason: {employees.exitReason}
+                          </p>
+                        )}
+                      </div>
+                      {employees.exitApprovalStatus === "PENDING" &&
+                        data?.canReviewExit === true &&
+                        hasPerm(PERMISSION_KEYS.EMPLOYEE_EXIT_APPROVE) && (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleExitReview("approve")}
+                              disabled={isSavingExit}
+                              className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              {isSavingExit ? "Processing..." : "Approve Exit"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowExitRejectForm((open) => !open)}
+                              disabled={isSavingExit}
+                              className="rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                    {showExitRejectForm &&
+                      data?.canReviewExit === true &&
+                      employees.exitApprovalStatus === "PENDING" && (
+                      <div className="mt-3 space-y-2">
+                        <label
+                          htmlFor="exit-rejection-reason"
+                          className="block text-xs font-medium text-gray-700"
+                        >
+                          Reason for rejection
+                        </label>
+                        <textarea
+                          id="exit-rejection-reason"
+                          value={exitReviewReason}
+                          onChange={(event) => setExitReviewReason(event.target.value)}
+                          maxLength={2000}
+                          rows={3}
+                          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-red-500 focus:outline-none"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowExitRejectForm(false);
+                              setExitReviewReason("");
+                            }}
+                            disabled={isSavingExit}
+                            className="rounded border border-gray-300 px-3 py-1.5 text-xs text-gray-700"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExitReview("reject")}
+                            disabled={isSavingExit || !exitReviewReason.trim()}
+                            className="rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {isSavingExit ? "Rejecting..." : "Confirm Rejection"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               {/* Main Content */}
               <div className="mt-4">
@@ -1829,7 +2006,7 @@ const handleDownloadExperienceLetter = async () => {
                         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
                           <div>
                             <h2 className="text-base font-semibold text-gray-900">
-                              Exit Employee
+                              Request Employee Exit
                             </h2>
                             <p className="mt-1 text-xs text-gray-500">
                               {name} ({empid})
@@ -1877,8 +2054,8 @@ const handleDownloadExperienceLetter = async () => {
                           </div>
 
                           <p className="text-xs text-amber-700">
-                            Recording the exit will enable Full & Final Settlement and
-                            Experience Letter generation for this employee.
+                            The employee remains active until a user with exit-approval
+                            permission approves this request.
                           </p>
                         </div>
 
@@ -1898,7 +2075,7 @@ const handleDownloadExperienceLetter = async () => {
                             disabled={isSavingExit || !exitDate || !exitReason.trim()}
                             className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {isSavingExit ? "Saving..." : "Confirm Exit"}
+                            {isSavingExit ? "Submitting..." : "Send for Approval"}
                           </button>
                         </div>
                       </div>

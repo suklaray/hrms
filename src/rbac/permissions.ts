@@ -33,7 +33,8 @@ export const PERMISSIONS = {
     SEND_CREDENTIALS: "employee.send_credentials",
     RESET_PASSWORD: "employee.reset_password",
     EXPORT: "employee.export",
-    EXIT:"employee.exit_employee",
+    EXIT: "employee.exit_employee",
+    EXIT_APPROVE: "employee.exit_approve",
   },
 
   ATTENDANCE: {
@@ -277,9 +278,16 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: PERMISSIONS.EMPLOYEE.EXIT,
     name: "Exit Employee",
-    description: "Exit Employee From Its Service",
+    description: "Submit employee exit requests for approval",
     module: "employee",
     action: "exit_employee",
+  },
+  {
+    key: PERMISSIONS.EMPLOYEE.EXIT_APPROVE,
+    name: "Approve Employee Exit",
+    description: "Approve or reject employee exit requests",
+    module: "employee",
+    action: "exit_approve",
   },
   // Attendance
   {
