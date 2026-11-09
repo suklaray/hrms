@@ -5,6 +5,7 @@ import { X, FileText, Download, Save, Send, Eye, Pencil, RotateCcw, Lock } from 
 import { toast } from "react-toastify";
 import axios from "axios";
 import { DocumentTemplate } from "@/types";
+import { PERMISSIONS } from "@/rbac/permissions";
 import { formatOrdinalDate } from "@/utils/dateTime";   // single source of truth
 import { swalConfirm } from "@/utils/confirmDialog";
 import { paginatePdf } from "paginate-pdf";
@@ -38,6 +39,8 @@ interface Props {
   template: DocumentTemplate;
   record: any;
   user?: any;
+  canGenerateOfferLetter?: boolean;
+  canReviewOfferLetter?: boolean;
   onClose: () => void;
   onSaved?: () => void;
 }
@@ -214,7 +217,15 @@ function buildOfferLetterPayload(
   };
 }
 
-export default function DocumentGeneratorModal({ template, record, user, onClose, onSaved }: Props) {
+export default function DocumentGeneratorModal({
+  template,
+  record,
+  user,
+  canGenerateOfferLetter = true,
+  canReviewOfferLetter = false,
+  onClose,
+  onSaved,
+}: Props) {
   const initialValues = useMemo(() => {
     const merged: Record<string, string> = {};
     template.fields.forEach((f) => { merged[f.key] = f.defaultValue ?? ""; });
@@ -228,6 +239,13 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
   const [sending, setSending] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSent, setIsSent] = useState(!!record?.offer_letter_sent);
+  const [approvalStatus, setApprovalStatus] = useState(
+    record?.offer_letter_status ?? "DRAFT",
+  );
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
+  const [showRejectForm, setShowRejectForm] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
 
   const [richHtml, setRichHtml] = useState<string | null>(null);
@@ -249,7 +267,13 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
   const [touchedKeys, setTouchedKeys] = useState<Set<string>>(new Set());
   const [hydrated, setHydrated] = useState(false);
   const [company, setCompany] = useState<CompanyDetails | null>(null);
-  const locked = isSent;
+  const isOfferLetter =
+    template.id === PERMISSIONS.RECRUITMENT.GENERATE_OFFER_LETTER ||
+    template.permission === PERMISSIONS.RECRUITMENT.GENERATE_OFFER_LETTER;
+  const locked =
+    isSent ||
+    !canGenerateOfferLetter ||
+    (isOfferLetter && ["PENDING", "INITIATED"].includes(approvalStatus));
 
   // ── Load saved offer letter ─────────────────────────────────────────────
   useEffect(() => {
@@ -267,8 +291,20 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
           list.find((l) => l?.candidate_id === record.candidate_id) ?? list[0];
 
         if (existing && !cancelled) {
+          const storedStatus = String(
+            existing.offer_letter_status ??
+              (existing.offer_letter_sent ? "SENT" : "DRAFT"),
+          ).toUpperCase();
+          const status =
+            storedStatus === "APPROVED"
+              ? "INITIATED"
+              : storedStatus === "SENT"
+                ? "GENERATED"
+                : storedStatus;
           setIsSaved(!!existing.offer_letter_html);
-          setIsSent(!!existing.offer_letter_sent);
+          setIsSent(!!existing.offer_letter_sent || status === "GENERATED");
+          setApprovalStatus(status);
+          setRejectionReason(existing.offer_letter_rejection_reason ?? null);
           setValues((prev) => hydrateValuesFromRow(existing, prev));
 
           // 🆕 Load the previously saved HTML into the preview so the real
@@ -307,7 +343,7 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       }
     })();
     return () => { cancelled = true; };
-  }, [record.candidate_id, template.id]);
+  }, [record.candidate_id, record?.email, record?.designation, template.id, canGenerateOfferLetter]);
 
   // ── designations + roles ────────────────────────────────────────────────
   useEffect(() => {
@@ -453,8 +489,10 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       .then((res) => {
         const all = res.data?.users ?? res.data?.data ?? res.data ?? [];
         const isHr = (u: any) => /\bhr\b/i.test(u?.rbacRole?.name || u?.role || "");
+        const isActive = (u: any) =>
+          u?.isActive === "ACTIVE"
         const list: HrOption[] = (Array.isArray(all) ? all : [])
-          .filter(isHr)
+          .filter((u: any) => isHr(u) && isActive(u))
           .map((u: any) => {
             const name = String(u.name ?? u.full_name ?? u.username ?? "").trim();
             const roleName = String(u?.rbacRole?.name ?? u?.role?.name ?? u?.role ?? "HR").trim();
@@ -563,7 +601,7 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       return;
     }
 
-    if (template.id === "offerLetter" && !company) {
+    if (isOfferLetter && !company) {
       previewRef.current.innerHTML = "<p>Loading company details...</p>";
       return;
     }
@@ -577,7 +615,7 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
   useEffect(() => {
     if (mode !== "preview" || !previewRef.current) return;
     if (richHtml !== null) return;             // user has manual edits → don't clobber
-    if (template.id === "offerLetter" && !company) return; // still loading
+    if (isOfferLetter && !company) return; // still loading
 
     previewRef.current.innerHTML = template.render({
       ...values,
@@ -660,7 +698,7 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       return richHtml;
     }
 
-    if (template.id === "offerLetter" && !company) {
+    if (isOfferLetter && !company) {
       throw new Error("Company details are not loaded yet.");
     }
 
@@ -679,11 +717,16 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
     const saved = res.data?.candidate ?? null;
     if (!saved) return null;
     setIsSaved(true);
+    setApprovalStatus(saved.offer_letter_status ?? "DRAFT");
+    setRejectionReason(saved.offer_letter_rejection_reason ?? null);
     return saved;
   }
 
   const handleSave = async () => {
-    if (locked) { toast.error("Offer letter has already been sent and is locked"); return; }
+    if (locked) {
+      toast.error("This offer letter is locked while it is being reviewed or after it is sent.");
+      return;
+    }
     if (!validate()) return;
     setSaving(true);
     try {
@@ -694,18 +737,72 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
       setValues((prev) => hydrateValuesFromRow(saved, prev));
       if (saved.offer_letter_html) setRichHtml(String(saved.offer_letter_html));
 
-      toast.success("Offer letter saved");
+      if (isOfferLetter) {
+        try {
+          await axios.post(
+            `/api/recruitment/offerLetters/${record.candidate_id}/approval`,
+          );
+          setApprovalStatus("PENDING");
+          setRejectionReason(null);
+          toast.success("Offer letter saved as a draft and submitted for senior approval");
+        } catch (submitError) {
+          const message = axios.isAxiosError(submitError)
+            ? submitError.response?.data?.error
+            : null;
+          toast.error(
+            typeof message === "string"
+              ? `Draft saved, but approval submission failed: ${message}`
+              : "Draft saved, but approval submission failed. Please retry.",
+          );
+          onSaved?.();
+          return;
+        }
+      } else {
+        toast.success("Offer letter saved");
+      }
       onSaved?.();
     } catch (err: any) {
       toast.error(err.response?.data?.error || "Failed to save offer letter");
     } finally { setSaving(false); }
   };
+
+  const handleReviewOfferLetter = async (action: "APPROVED" | "REJECTED") => {
+    if (action === "REJECTED" && !reviewReason.trim()) {
+      toast.error("Please provide a reason for rejection");
+      return;
+    }
+    setReviewing(true);
+    try {
+      const response = await axios.patch(
+        `/api/recruitment/offerLetters/${record.candidate_id}/approval`,
+        { action, reason: reviewReason.trim() },
+      );
+      setApprovalStatus(action === "APPROVED" ? "INITIATED" : action);
+      setRejectionReason(action === "REJECTED" ? reviewReason.trim() : null);
+      setShowRejectForm(false);
+      setReviewReason("");
+      toast.success(response.data?.message ?? "Offer letter review completed");
+      onSaved?.();
+    } catch (err) {
+      const message = axios.isAxiosError(err) ? err.response?.data?.error : null;
+      toast.error(typeof message === "string" ? message : "Failed to review offer letter");
+    } finally {
+      setReviewing(false);
+    }
+  };
+
  const handleSendOL = async () => {
-  if (!validate()) return;
+  if (isOfferLetter && approvalStatus !== "INITIATED") {
+    toast.error("The offer letter must be approved and initiated before it can be sent");
+    return;
+  }
+  if (!locked && !validate()) return;
   setSending(true);
   try {
-    const saved = await persistOfferLetter();
-    if (!saved) throw new Error("Save failed");
+    if (!isOfferLetter) {
+      const saved = await persistOfferLetter();
+      if (!saved) throw new Error("Save failed");
+    }
 
     // 🆕 swap relative logo URL → base64 data URL before rendering
     let html = previewRef.current?.innerHTML ?? buildBodyHtml();
@@ -727,7 +824,8 @@ export default function DocumentGeneratorModal({ template, record, user, onClose
     });
 
     setIsSent(true);
-    toast.success("Offer letter PDF sent successfully");
+    setApprovalStatus("GENERATED");
+    toast.success("Offer letter generated and emailed successfully");
     onSaved?.();
     onClose();
   } catch (err: any) {
@@ -816,8 +914,23 @@ const handleDownload = async () => {
             <div>
               <h2 className="text-lg font-semibold text-gray-900">{template.title}</h2>
               <div className="flex items-center gap-2 mt-0.5">
-                {isSaved && <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Saved</span>}
-                {isSent && <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full">OL Sent</span>}
+                {isOfferLetter && isSaved && approvalStatus === "DRAFT" && (
+                  <span className="text-xs px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full">Saved as draft</span>
+                )}
+                {isOfferLetter && approvalStatus === "PENDING" && (
+                  <span className="text-xs px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full">Awaiting approval</span>
+                )}
+                {isOfferLetter && approvalStatus === "INITIATED" && (
+                  <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Initiated - ready to email</span>
+                )}
+                {isOfferLetter && approvalStatus === "REJECTED" && (
+                  <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 rounded-full">Changes requested</span>
+                )}
+                {!isOfferLetter && isSaved && <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Saved</span>}
+                {isOfferLetter && approvalStatus === "GENERATED" && (
+                  <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full">Generated and sent</span>
+                )}
+                {!isOfferLetter && isSent && <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full">Offer letter sent</span>}
                 {locked && (
                   <span className="text-xs px-2 py-0.5 bg-gray-200 text-gray-700 rounded-full flex items-center gap-1">
                     <Lock className="w-3 h-3" /> Locked
@@ -858,6 +971,85 @@ const handleDownload = async () => {
             <span>
               The offer letter has already been sent to <strong>{record?.email}</strong>. It is now read-only.
             </span>
+          </div>
+        )}
+        {isOfferLetter && approvalStatus === "PENDING" && (
+          <div className="mx-6 mt-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex-shrink-0">
+            This draft is awaiting approval from a higher-level role in the configured role hierarchy. It cannot be edited or sent until approved.
+          </div>
+        )}
+        {isOfferLetter && isSaved && approvalStatus === "DRAFT" && (
+          <div className="mx-6 mt-4 px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 flex-shrink-0">
+            Saved as a draft only; it is not final or ready to send. Use Save &amp; submit for approval to route it to a higher-level role.
+          </div>
+        )}
+        {isOfferLetter && approvalStatus === "INITIATED" && !isSent && (
+          <div className="mx-6 mt-4 px-4 py-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-900 flex-shrink-0">
+            Approved by the senior reviewer and marked as initiated. It is ready to send.
+          </div>
+        )}
+        {isOfferLetter && approvalStatus === "GENERATED" && (
+          <div className="mx-6 mt-4 px-4 py-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-900 flex-shrink-0">
+            The approved offer letter has been generated and emailed to <strong>{record?.email}</strong>.
+          </div>
+        )}
+        {isOfferLetter && approvalStatus === "REJECTED" && rejectionReason && (
+          <div className="mx-6 mt-4 px-4 py-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-900 flex-shrink-0">
+            <strong>Changes requested:</strong> {rejectionReason}
+            {canGenerateOfferLetter && <span className="block mt-1">Revise the draft, save it, and submit it for approval again.</span>}
+          </div>
+        )}
+        {isOfferLetter && canReviewOfferLetter && approvalStatus === "PENDING" && (
+          <div className="mx-6 mt-4 p-4 bg-white border border-gray-200 rounded-lg flex-shrink-0">
+            <p className="text-sm font-semibold text-gray-900 mb-3">Review offer letter</p>
+            {showRejectForm ? (
+              <div className="space-y-3">
+                <label className="block text-sm text-gray-700">
+                  Reason for rejection
+                  <textarea
+                    value={reviewReason}
+                    onChange={(event) => setReviewReason(event.target.value)}
+                    maxLength={2000}
+                    rows={3}
+                    className="mt-1 w-full rounded-lg border border-gray-300 p-2 text-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
+                    placeholder="Explain what needs to be corrected"
+                  />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button
+                    onClick={() => setShowRejectForm(false)}
+                    disabled={reviewing}
+                    className="px-3 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => handleReviewOfferLetter("REJECTED")}
+                    disabled={reviewing || !reviewReason.trim()}
+                    className="px-3 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-60"
+                  >
+                    {reviewing ? "Rejecting…" : "Confirm rejection"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setShowRejectForm(true)}
+                  disabled={reviewing}
+                  className="px-3 py-2 text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg disabled:opacity-60"
+                >
+                  Reject
+                </button>
+                <button
+                  onClick={() => handleReviewOfferLetter("APPROVED")}
+                  disabled={reviewing}
+                  className="px-3 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-60"
+                >
+                  {reviewing ? "Approving…" : "Approve & release"}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1009,7 +1201,13 @@ const handleDownload = async () => {
 
               {locked && (
                 <p className="mt-4 text-xs text-gray-500 italic">
-                  Fields are disabled because the offer letter has already been sent.
+                  {isSent
+                    ? "The offer letter has been sent and is read-only."
+                    : approvalStatus === "PENDING"
+                      ? "The offer letter is read-only while awaiting approval."
+                      : approvalStatus === "INITIATED"
+                        ? "The approved offer letter is locked while it is being prepared for email."
+                        : "You have read-only access to this offer letter."}
                 </p>
               )}
             </div>
@@ -1018,7 +1216,7 @@ const handleDownload = async () => {
               <div className="sticky top-0 z-10 max-w-[21cm] mx-auto mb-3 flex items-center justify-between text-xs bg-gray-100 py-2">
                 <span className="text-gray-600 flex items-center gap-1.5">
                   {locked ? (
-                    <><Lock className="w-3 h-3" /> Locked — cannot be edited.</>
+                    <><Lock className="w-3 h-3" /> Read-only — cannot be edited.</>
                   ) : (
                     <>✏️ Click anywhere in the letter below to edit it directly.</>
                   )}
@@ -1052,8 +1250,12 @@ const handleDownload = async () => {
               </div>
               <p className="text-center text-xs text-gray-500 mt-3 max-w-[21cm] mx-auto">
                 {locked
-                  ? "This is the final sent version. It is read-only."
-                  : "This edited version is what will be saved, downloaded as .doc, and emailed as PDF."}
+                  ? isSent
+                    ? "This is the final sent version. It is read-only."
+                    : approvalStatus === "PENDING"
+                      ? "This version is awaiting approval and is read-only."
+                      : "This approved version is initiated and is read-only."
+                  : "This edited version is saved as a draft before it can be submitted for approval."}
               </p>
             </div>
           )}
@@ -1073,28 +1275,34 @@ const handleDownload = async () => {
             >
               <Download className="w-4 h-4" /> Download .pdf
             </button>
-            <button
-              onClick={handleSave}
-              disabled={locked || saving || sending}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${locked
-                ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                : "bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60 cursor-pointer"
-                }`}
-            >
-              <Save className="w-4 h-4" />
-              {saving ? "Saving…" : locked ? "Locked" : "Save"}
-            </button>
-            <button
-              onClick={handleSendOL}
-              disabled={locked || sending || saving}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${locked
-                ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                : "bg-green-600 hover:bg-green-700 text-white disabled:opacity-60 cursor-pointer"
-                }`}
-            >
-              <Send className="w-4 h-4" />
-              {sending ? "Sending…" : locked ? "OL Sent" : "Send OL"}
-            </button>
+            {canGenerateOfferLetter && (!isOfferLetter || !locked) && (
+              <button
+                onClick={handleSave}
+                disabled={locked || saving || sending}
+                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${locked
+                  ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                  : "bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60 cursor-pointer"
+                  }`}
+              >
+                <Save className="w-4 h-4" />
+                {saving
+                  ? isOfferLetter ? "Saving and submitting…" : "Saving…"
+                  : isOfferLetter ? "Save & submit for approval" : "Save"}
+              </button>
+            )}
+            {(!isOfferLetter || approvalStatus === "INITIATED") && canGenerateOfferLetter && (
+              <button
+                onClick={handleSendOL}
+                disabled={isSent || sending || saving}
+                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${isSent
+                  ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                  : "bg-green-600 hover:bg-green-700 text-white disabled:opacity-60 cursor-pointer"
+                  }`}
+              >
+                <Send className="w-4 h-4" />
+                {sending ? "Sending…" : isSent ? "Sent" : "Send OL"}
+              </button>
+            )}
           </div>
         </div>
       </div>

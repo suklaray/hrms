@@ -43,7 +43,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-
     // 3. Find the candidate (including details for address/father name if needed).
     const candidate = await prisma.candidates.findUnique({
       where: { candidate_id: candidateId },
@@ -65,6 +64,12 @@ export async function POST(req: NextRequest) {
     if (candidate.offer_letter_sent) {
       return NextResponse.json(
         { error: "Offer letter has already been sent" },
+        { status: 409 }
+      );
+    }
+    if (candidate.offer_letter_status !== "INITIATED") {
+      return NextResponse.json(
+        { error: "Offer letter must be approved and initiated before it can be sent" },
         { status: 409 }
       );
     }
@@ -156,7 +161,6 @@ export async function POST(req: NextRequest) {
       html: `
         <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.8;color:#222;max-width:650px;margin:0 auto;padding:24px;">
           <p>Dear ${escapeHtml(candidateName)},</p>
-
           <p>
             Greetings from
             <strong>${safeCompanyName}</strong>!
@@ -203,11 +207,11 @@ export async function POST(req: NextRequest) {
     // 12. Mark as sent only after the email succeeds.
     await prisma.candidates.update({
       where: { candidate_id: candidateId },
-      data: { offer_letter_sent: true },
+      data: { offer_letter_sent: true, offer_letter_status: "GENERATED" },
     });
 
     return NextResponse.json({
-      message: "Offer Letter PDF sent successfully",
+      message: "Offer letter generated and emailed successfully",
       fileName,
     });
   } catch (error) {

@@ -16,6 +16,7 @@ interface HRUser {
   rbacRole?: { name?: string | null } | null;
   empid: string;
   name: string;
+  isActive:"ACTIVE"| "INACTIVE";
   role?: string;
 }
 
@@ -284,8 +285,9 @@ export default function AddJobDescription({
           ? data.users
           : [];
         const isHrRole = (role?: string) => !!role && /\bhr\b/i.test(role);
+        const isActive = (user: HRUser) => user.isActive === "ACTIVE";
         setHrUsers(
-          users.filter((user: HRUser) => isHrRole(user.rbacRole?.name || user.role))
+          users.filter((user: HRUser) => isHrRole(user.rbacRole?.name || user.role) && isActive(user))
         );
       })
       .catch(() => setHrUsers([]));

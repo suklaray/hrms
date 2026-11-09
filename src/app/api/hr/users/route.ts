@@ -24,6 +24,7 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
         email: true,
         contact_number: true,
         role: true,
+        is_active: true,
         rbacRole: { select: { id: true, name: true } },
         payroll: {
           where: {
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
       phone: u.contact_number,
       role: u.role,
       rbacRole: u.rbacRole,
+      isActive: u.is_active,
       payrollStatus: u.payroll.length > 0 ? "Generated" : "Pending",
     }));
 

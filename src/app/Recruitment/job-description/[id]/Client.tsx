@@ -11,6 +11,7 @@ interface HRUser {
   empid: string;
   name: string;
   role?: string;
+  isActive?: "ACTIVE" | "INACTIVE" ;
   rbacRole?: { name?: string | null } | null;
 }
 interface Department {
@@ -186,8 +187,9 @@ export default function EditJobDescriptionClient({
         setHrUsers(
           users.filter(
             (user) =>
-              user.role?.toLowerCase() === "hr" ||
-              /\bhr\b/i.test(user.rbacRole?.name || "")
+              (user.role?.toLowerCase() === "hr" ||
+              /\bhr\b/i.test(user.rbacRole?.name || "")) &&
+              user.isActive === "ACTIVE"
           )
         );
       });

@@ -22,7 +22,6 @@ import {
   UserPlus,
   ChevronLeft,
   ChevronRight,
-  FileText,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { swalConfirm } from "@/utils/confirmDialog";
@@ -71,6 +70,7 @@ export default function CandidatesClient({
   const canSendMail = can(PERMISSION_KEYS.RECRUITMENT_SEND_MAIL);
   const canConvertEmployee = can(PERMISSION_KEYS.RECRUITMENT_CONVERT_EMPLOYEE);
   const canGenerateOfferLetter = can(PERMISSION_KEYS.RECRUITMENT_GENERATE_OFFER_LETTER);
+  const canApproveOfferLetter = can(PERMISSION_KEYS.RECRUITMENT_APPROVE_OFFER_LETTER);
 
   const [activeDoc, setActiveDoc] = useState<{ permission: string; record: any } | null>(null);
 
@@ -816,7 +816,8 @@ export default function CandidatesClient({
                               </Link>
 
                               {/* Generate Offer Letter */}
-                              {canGenerateOfferLetter && (
+                              {(canGenerateOfferLetter ||
+                                (canApproveOfferLetter && candidate.canReviewOfferLetter)) && (
                                 <button
                                   onClick={() =>
                                     setActiveDoc({
@@ -824,10 +825,19 @@ export default function CandidatesClient({
                                       record: candidate,
                                     })
                                   }
-                                  className="p-2 text-indigo-600 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
-                                  title="Generate Offer Letter"
+                                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5
+                                            text-sm font-semibold text-blue-700
+                                            bg-blue-50 border border-blue-200
+                                            rounded-lg shadow-sm
+                                            hover:bg-blue-600 hover:text-white hover:border-blue-600
+                                            hover:shadow-md
+                                            active:scale-[0.98]
+                                            transition-all duration-200 ease-in-out
+                                            cursor-pointer focus:outline-none focus:ring-2
+                                            focus:ring-blue-500 focus:ring-offset-2"
+                                  title={canGenerateOfferLetter ? "Manage Offer Letter" : "Review Offer Letter"}
                                 >
-                                  <FileText className="w-4 h-4" />
+                                  <span>{canGenerateOfferLetter ? "Offer Letter" : "Review Offer Letter"}</span>
                                 </button>
                               )}
 
@@ -936,6 +946,10 @@ export default function CandidatesClient({
             template={t}
             record={activeDoc.record}
             user={user}
+            canGenerateOfferLetter={canGenerateOfferLetter}
+            canReviewOfferLetter={
+              canApproveOfferLetter && Boolean(activeDoc.record.canReviewOfferLetter)
+            }
             onClose={() => setActiveDoc(null)}
             onSaved={fetchCandidates}
           />

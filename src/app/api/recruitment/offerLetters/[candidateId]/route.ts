@@ -51,6 +51,14 @@ export async function GET(
 
         offer_letter_html: true,
         offer_letter_sent: true,
+        offer_letter_status: true,
+        offer_letter_submitted_by: true,
+        offer_letter_submitted_at: true,
+        offer_letter_approved_by: true,
+        offer_letter_approved_at: true,
+        offer_letter_rejected_by: true,
+        offer_letter_rejected_at: true,
+        offer_letter_rejection_reason: true,
         hr_signatory_empid: true,
         hr_signatory: {
           select: { empid: true, name: true, email: true, position: true },

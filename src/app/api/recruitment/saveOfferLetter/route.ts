@@ -151,8 +151,18 @@ export async function POST(req: NextRequest) {
       updated = await prisma.$transaction(async (tx) => {
         const existing = await tx.candidates.findUnique({
           where: { id: candidate!.id },
-          select: { ref_no: true },
+          select: { ref_no: true, offer_letter_status: true, offer_letter_sent: true },
         });
+        if (
+          !existing ||
+          existing.offer_letter_status === "PENDING" ||
+          existing.offer_letter_status === "INITIATED" ||
+          existing.offer_letter_sent
+        ) {
+          const error = new Error("Offer letter is awaiting review or has already been sent.");
+          error.name = "OfferLetterLockedError";
+          throw error;
+        }
 
         let refNo = existing?.ref_no ?? null;
         if (!refNo) {
@@ -185,18 +195,42 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        return tx.candidates.update({
-          where: { id: candidate!.id },
+        const savePermission = await tx.candidates.updateMany({
+          where: {
+            id: candidate!.id,
+            offer_letter_status: { notIn: ["PENDING", "INITIATED"] },
+            offer_letter_sent: false,
+          },
           data: {
             ...data,
             ref_no: refNo,
             offer_letter_html: html || null,
+            offer_letter_status: "DRAFT",
+            offer_letter_submitted_by: null,
+            offer_letter_submitted_at: null,
+            offer_letter_approved_by: null,
+            offer_letter_approved_at: null,
+            offer_letter_rejected_by: null,
+            offer_letter_rejected_at: null,
+            offer_letter_rejection_reason: null,
           },
+        });
+        if (savePermission.count !== 1) {
+          const error = new Error("Offer letter is awaiting review or has already been sent.");
+          error.name = "OfferLetterLockedError";
+          throw error;
+        }
+
+        return tx.candidates.findUniqueOrThrow({
+          where: { id: candidate!.id },
           select: {
             id: true,
             candidate_id: true,
             ref_no: true,
             offer_letter_html: true,
+            offer_letter_status: true,
+            offer_letter_rejection_reason: true,
+            offer_letter_sent: true,
             father_name: true,
             department: true,
             designation: true,
@@ -212,6 +246,12 @@ export async function POST(req: NextRequest) {
       });
       break; // success → exit retry loop
     } catch (err: any) {
+      if (err?.name === "OfferLetterLockedError") {
+        return NextResponse.json(
+          { error: err.message },
+          { status: 409 },
+        );
+      }
       if (err?.code === "P2002" && attempt < MAX_ATTEMPTS) {
         // Another save raced us — recompute count and retry
         continue;

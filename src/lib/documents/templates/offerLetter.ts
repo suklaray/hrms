@@ -423,7 +423,7 @@ export const offerLetterTemplate: DocumentTemplate = {
   <p>Sincerely,</p>
   <br><br><br>
   <p>
-    <strong>${hrName}</strong><br>
+    <strong style="text-transform: capitalize;">${hrName}</strong><br>
     HR Director<br>
     HR Director ${company.name.replace("PRIVATE LIMITED", "PVT LTD")}
   </p>

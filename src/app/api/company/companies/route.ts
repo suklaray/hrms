@@ -11,7 +11,9 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
     if (!token) return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     let decoded;
     try { decoded = jwt.verify(token, process.env.JWT_SECRET); } catch { return NextResponse.json({ message: 'Invalid token' }, { status: 401 }); }
-    const hasAccess = await checkPermission(decoded, PERMISSION_KEYS.PAYROLL_GENERATE);
+    const hasAccess =
+        await checkPermission(decoded, PERMISSION_KEYS.PAYROLL_GENERATE) ||
+        await checkPermission(decoded, PERMISSION_KEYS.RECRUITMENT_GENERATE_OFFER_LETTER);
     if (!hasAccess) return NextResponse.json({ message: 'Forbidden: insufficient permissions' }, { status: 403 });
 
     try {
@@ -22,4 +24,3 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
         return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
     }
 }
-

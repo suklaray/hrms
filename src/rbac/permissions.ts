@@ -89,6 +89,7 @@ export const PERMISSIONS = {
     APPLICATIONS_VIEW: "recruitment.applications_view",
     ANALYTICS: "recruitment.analytics",
     GENERATE_OFFER_LETTER: "recruitment.generate_offer_letter",
+    APPROVE_OFFER_LETTER: "recruitment.approve_offer_letter",
   },
 
   JD: {
@@ -570,6 +571,13 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     description: "Generate and download offer letters for candidates",
     module: "recruitment",
     action: "generate_offer_letter",
+  },
+  {
+    key: PERMISSIONS.RECRUITMENT.APPROVE_OFFER_LETTER,
+    name: "Approve Offer Letter",
+    description: "Review, approve, or reject offer letters before they are sent",
+    module: "recruitment",
+    action: "approve_offer_letter",
   },
   // Job Descriptions (JD)
   {

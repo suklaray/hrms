@@ -26,7 +26,9 @@ async function getServerSideProps(context: any) {
     };
   }
 
-  const hasAccess = await checkPermission(user, PERMISSION_KEYS.RECRUITMENT_VIEW);
+  const hasAccess =
+    (await checkPermission(user, PERMISSION_KEYS.RECRUITMENT_VIEW)) ||
+    (await checkPermission(user, PERMISSION_KEYS.RECRUITMENT_APPROVE_OFFER_LETTER));
   if (!hasAccess) {
     return {
       redirect: {

@@ -400,6 +400,14 @@ model candidates {
   work_hours           String?
   offer_letter_html String?            @db.LongText
   offer_letter_sent Boolean            @default(false)
+  offer_letter_status String            @default("DRAFT") @db.VarChar(20)
+  offer_letter_submitted_by String?     @db.VarChar(191)
+  offer_letter_submitted_at DateTime?   @db.DateTime(3)
+  offer_letter_approved_by String?      @db.VarChar(191)
+  offer_letter_approved_at DateTime?    @db.DateTime(3)
+  offer_letter_rejected_by String?      @db.VarChar(191)
+  offer_letter_rejected_at DateTime?    @db.DateTime(3)
+  offer_letter_rejection_reason String? @db.Text
   hr_signatory_empid  String?
   hr_signatory        users? @relation("CandidateHRSignatory", fields: [hr_signatory_empid], references: [empid], onDelete: SetNull, onUpdate: Cascade)
   parsed_resume_id  Int?               @unique
