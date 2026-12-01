@@ -39,6 +39,10 @@ model company {
   payroll_periods payroll_period[]
   roles           Role[]
   calendar        calendar[]
+  appraisal_cycles appraisal_cycle[]
+  appraisal_templates appraisal_template[]
+  appraisal_rating_scales appraisal_rating_scale[]
+  appraisals appraisal[]
 }
 
 enum PayrollCurrency {
@@ -661,6 +665,22 @@ model users {
   signedCandidates candidates[] @relation("CandidateHRSignatory")
   audit_logs                 audit_logs[]
   hiring_managed_jobs job_descriptions[] @relation("JobDescriptionHiringManager")
+  appraisalCyclesCreated appraisal_cycle[] @relation("AppraisalCycleCreator")
+  appraisalTemplatesCreated appraisal_template[] @relation("AppraisalTemplateCreator")
+  appraisals appraisal[] @relation("AppraisalEmployee")
+  appraisalsCreated appraisal[] @relation("AppraisalCreator")
+  appraisalAssessments appraisal_assessment[] @relation("AppraisalAssessmentReviewer")
+  appraisalAssessmentAssignments appraisal_assessment[] @relation("AppraisalAssessmentAssigner")
+  appraisalApprovals appraisal_approval[] @relation("AppraisalApprovalActor")
+  appraisalEvidenceAdded appraisal_evidence[] @relation("AppraisalEvidenceAdder")
+  appraisalPipsCreated appraisal_pip[] @relation("AppraisalPipCreator")
+  appraisalAuditLogs appraisal_audit_log[] @relation("AppraisalAuditActor")
+  appraisalLettersIssued  appraisal_letter[] @relation("AppraisalLetterIssuer")
+  appraisalLettersSigned  appraisal_letter[] @relation("AppraisalLetterSigner")
+  appraisalAssignmentsAsEmployee appraisal_cycle_assignment[] @relation("AppraisalAssignmentEmployee")
+  appraisalAssignmentsAsManager  appraisal_cycle_assignment[] @relation("AppraisalAssignmentManager")
+  appraisalAssignmentsCreated    appraisal_cycle_assignment[] @relation("AppraisalAssignmentAssigner")
+  appraisal_acknowledgments_sent appraisal[] @relation("AppraisalAcknowledgmentSender")
   @@index([roleId])
   @@index([company_id])
 }
@@ -1483,4 +1503,522 @@ model candidate_job_matches {
   @@index([parsed_resume_id])
   @@index([job_description_id, final_score])
   @@index([job_description_id, processing_status])
+}
+
+enum AppraisalCycleStatus {
+  DRAFT
+  PENDING_APPROVAL
+  OPEN
+  IN_PROGRESS
+  CLOSED
+  CANCELLED
+}
+
+enum AppraisalCycleType {
+  ANNUAL
+  HALF_YEARLY
+  QUARTERLY
+  PROBATION
+}
+
+enum AppraisalCycleEligibilityType {
+  EMPLOYEE
+  DEPARTMENT
+  DESIGNATION
+  EMPLOYEE_TYPE
+  ROLE
+}
+
+enum AppraisalTemplateStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum AppraisalWorkflowStatus {
+  SELF_ASSESSMENT
+  MANAGER_ASSESSMENT
+  PENDING_APPROVAL
+  RETURNED
+  REJECTED
+  FINALIZED
+  CANCELLED
+}
+
+enum AppraisalApprovalStage {
+  DEPARTMENT_HEAD
+  HR
+  FINAL
+}
+
+enum AppraisalReturnTarget {
+  EMPLOYEE
+  MANAGER
+}
+
+enum AppraisalAssessmentType {
+  SELF
+  MANAGER
+}
+
+enum AppraisalAssessmentStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum AppraisalApprovalDecision {
+  FORWARDED
+  APPROVED
+  REJECTED
+  RETURNED
+}
+
+enum AppraisalOutcome {
+  PROMOTION
+  SALARY_REVISION
+  BONUS
+  PIP
+  NO_CHANGE
+  OTHER
+}
+
+enum AppraisalAcknowledgmentStatus {
+  PENDING
+  ACKNOWLEDGED
+  DISPUTED
+  NOT_REQUIRED
+}
+
+enum AppraisalPayrollImplementationStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REJECTED
+  IMPLEMENTED
+}
+
+enum AppraisalEvidenceSource {
+  EMPLOYEE
+  ATTENDANCE
+  LEAVE
+  TASK
+  PAYROLL
+  DOCUMENT
+  OTHER
+}
+
+enum AppraisalPipStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum AppraisalPipGoalStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  MET
+  NOT_MET
+}
+enum AppraisalLetterStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ISSUED
+  REJECTED
+}
+
+model appraisal_letter {
+  id            Int                    @id @default(autoincrement())
+  uid           String                 @unique @default(cuid())
+  appraisal_id  Int                    @unique
+
+  status        AppraisalLetterStatus  @default(DRAFT)
+  html_content  String?                @db.LongText
+  pdf_path      String?
+  reference_no  String?                @unique
+
+  issued_by     String?
+  issued_at     DateTime?
+  signed_by     String?
+  signed_at     DateTime?
+  sent_at       DateTime?
+  rejection_reason String?             @db.Text
+
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  appraisal appraisal @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  issuer    users?    @relation("AppraisalLetterIssuer", fields: [issued_by], references: [empid], onDelete: SetNull)
+  signer    users?    @relation("AppraisalLetterSigner", fields: [signed_by], references: [empid], onDelete: SetNull)
+
+  @@index([status])
+  @@index([issued_by])
+  @@index([signed_by])
+}
+model appraisal_rating_scale {
+  id         Int      @id @default(autoincrement())
+  uid        String   @unique @default(cuid())
+  company_id String
+  name       String
+  code       String
+  description String? @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company  company                 @relation(fields: [company_id], references: [uid], onDelete: Restrict)
+  bands    appraisal_rating_band[]
+  templates appraisal_template[]
+
+  @@unique([company_id, code])
+  @@index([company_id])
+}
+
+model appraisal_cycle_assignment {
+  id          Int      @id @default(autoincrement())
+  uid         String   @unique @default(cuid())
+  cycle_id    Int
+  employee_id String
+  manager_id  String
+  assigned_by String
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  cycle    appraisal_cycle @relation(fields: [cycle_id], references: [id], onDelete: Cascade)
+  employee users           @relation("AppraisalAssignmentEmployee", fields: [employee_id], references: [empid], onDelete: Restrict)
+  manager  users           @relation("AppraisalAssignmentManager",  fields: [manager_id],  references: [empid], onDelete: Restrict)
+  assigner users           @relation("AppraisalAssignmentAssigner", fields: [assigned_by], references: [empid], onDelete: Restrict)
+
+  @@unique([cycle_id, employee_id])
+  @@index([cycle_id])
+  @@index([manager_id])
+  @@index([employee_id])
+}
+
+model appraisal_rating_band {
+  id               Int      @id @default(autoincrement())
+  uid              String   @unique @default(cuid())
+  rating_scale_id  Int
+  rating_value     Decimal  @db.Decimal(5, 2)
+  label            String
+  description      String?  @db.Text
+  appraisalRatingScale appraisal_rating_scale @relation(fields: [rating_scale_id], references: [id], onDelete: Restrict)
+  createdAt        DateTime @default(now())            // ← add
+  updatedAt        DateTime @updatedAt 
+  @@unique([rating_scale_id, rating_value])
+  @@index([rating_scale_id])
+}
+
+model appraisal_template {
+  id              Int                    @id @default(autoincrement())
+  uid             String                 @unique @default(cuid())
+  company_id      String
+  rating_scale_id Int
+  name            String
+  code            String
+  version         Int                    @default(1)
+  description     String?                @db.Text
+  status          AppraisalTemplateStatus @default(DRAFT)
+  created_by      String
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  company       company                 @relation(fields: [company_id], references: [uid], onDelete: Restrict)
+  ratingScale   appraisal_rating_scale @relation(fields: [rating_scale_id], references: [id], onDelete: Restrict)
+  creator       users                   @relation("AppraisalTemplateCreator", fields: [created_by], references: [empid], onDelete: Restrict)
+  sections      appraisal_template_section[]
+  cycles        appraisal_cycle[]
+  appraisals    appraisal[]
+  eligibility   appraisal_template_eligibility[]
+
+  @@unique([company_id, code, version])
+  @@index([company_id, status])
+  @@index([rating_scale_id])
+  @@index([created_by])
+}
+
+model appraisal_template_section {
+  id          Int      @id @default(autoincrement())
+  template_id Int
+  name        String
+  code        String
+  description String?  @db.Text
+  sequence    Int      @default(0)
+  kpis        appraisal_kpi[]
+
+  template appraisal_template @relation(fields: [template_id], references: [id], onDelete: Restrict)
+
+  @@unique([template_id, code])
+  @@index([template_id, sequence])
+}
+
+model appraisal_template_eligibility {
+  id        Int                          @id @default(autoincrement())
+  template_id Int
+  criterion AppraisalCycleEligibilityType
+  value     String
+  createdAt DateTime                     @default(now())
+
+  template appraisal_template @relation(fields: [template_id], references: [id], onDelete: Restrict)
+
+  @@unique([template_id, criterion, value])
+  @@index([template_id, criterion])
+}
+
+model appraisal_kpi {
+  id          Int      @id @default(autoincrement())
+  section_id  Int
+  name        String
+  code        String
+  description String?  @db.Text
+  evaluation_criteria String? @db.Text
+  weight      Decimal  @db.Decimal(5, 2)
+  is_required Boolean  @default(true)
+  sequence    Int      @default(0)
+  ratings     appraisal_kpi_rating[]
+
+  section appraisal_template_section @relation(fields: [section_id], references: [id], onDelete: Restrict)
+
+  @@unique([section_id, code])
+  @@index([section_id, sequence])
+}
+
+model appraisal_cycle {
+  id           Int                 @id @default(autoincrement())
+  uid          String              @unique @default(cuid())
+  company_id   String
+  template_id  Int
+  name         String
+  description  String?             @db.Text
+  cycle_type   AppraisalCycleType  @default(ANNUAL)
+  review_start DateTime            @db.Date
+  review_end   DateTime            @db.Date
+  opens_at     DateTime?
+  closes_at    DateTime?
+  self_assessment_deadline DateTime? @db.Date
+  manager_review_deadline  DateTime? @db.Date
+  requires_department_head_review Boolean @default(false)
+  status       AppraisalCycleStatus @default(DRAFT)
+  rejection_reason String?           @db.Text
+  created_by   String
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  company   company           @relation(fields: [company_id], references: [uid], onDelete: Restrict)
+  template  appraisal_template @relation(fields: [template_id], references: [id], onDelete: Restrict)
+  creator   users             @relation("AppraisalCycleCreator", fields: [created_by], references: [empid], onDelete: Restrict)
+  appraisals appraisal[]
+  eligibility appraisal_cycle_eligibility[]
+  assignments appraisal_cycle_assignment[]
+
+  @@index([company_id, status])
+  @@index([template_id])
+  @@index([created_by])
+  @@index([review_start, review_end])
+}
+
+model appraisal_cycle_eligibility {
+  id         Int                          @id @default(autoincrement())
+  cycle_id   Int
+  criterion  AppraisalCycleEligibilityType
+  value      String
+  createdAt  DateTime                     @default(now())
+
+  cycle appraisal_cycle @relation(fields: [cycle_id], references: [id], onDelete: Restrict)
+
+  @@unique([cycle_id, criterion, value])
+  @@index([cycle_id, criterion])
+}
+
+model appraisal {
+  id                              Int                                  @id @default(autoincrement())
+  uid                             String                               @unique @default(cuid())
+  company_id                      String
+  cycle_id                        Int
+  template_id                     Int
+  employee_id                     String
+  created_by                      String
+  employee_name_snapshot          String
+  employee_position_snapshot      String?
+  employee_role_snapshot          String?
+  status                          AppraisalWorkflowStatus             @default(SELF_ASSESSMENT)
+  current_approval_stage          AppraisalApprovalStage?
+  returned_to                     AppraisalReturnTarget?
+  final_rating                    Decimal?                             @db.Decimal(5, 2)
+  outcome                         AppraisalOutcome?
+  outcome_comment                 String?                              @db.Text
+  compensation_recommendation     Decimal?                             @db.Decimal(12, 2)
+  acknowledgment_status           AppraisalAcknowledgmentStatus        @default(PENDING)
+  acknowledged_at                 DateTime?
+  acknowledgment_comment          String?                              @db.Text
+  payroll_implementation_status   AppraisalPayrollImplementationStatus @default(NOT_REQUIRED)
+  payroll_implementation_reference String?
+  letter                          appraisal_letter?
+  finalized_at                    DateTime?
+  acknowledgment_sent_at          DateTime?
+  acknowledgment_sent_by          String?
+  createdAt                       DateTime                             @default(now())
+  updatedAt                       DateTime                             @updatedAt
+
+acknowledgment_sender users?             @relation("AppraisalAcknowledgmentSender",  fields: [acknowledgment_sent_by],  references: [empid], onDelete: SetNull)
+  company     company                    @relation(fields: [company_id], references: [uid], onDelete: Restrict)
+  cycle       appraisal_cycle            @relation(fields: [cycle_id], references: [id], onDelete: Restrict)
+  template    appraisal_template         @relation(fields: [template_id], references: [id], onDelete: Restrict)
+  employee    users                      @relation("AppraisalEmployee", fields: [employee_id], references: [empid], onDelete: Restrict)
+  creator     users                      @relation("AppraisalCreator", fields: [created_by], references: [empid], onDelete: Restrict)
+  assessments appraisal_assessment[]
+  approvals   appraisal_approval[]
+  evidence    appraisal_evidence[]
+  pip         appraisal_pip?
+  audit_logs  appraisal_audit_log[]
+
+  @@unique([cycle_id, employee_id])
+  @@index([company_id, status])
+  @@index([employee_id, createdAt])
+  @@index([template_id])
+}
+
+model appraisal_assessment {
+  id              Int                       @id @default(autoincrement())
+  appraisal_id    Int
+  assessment_type AppraisalAssessmentType
+  reviewer_empid  String
+  assigned_by     String
+  status          AppraisalAssessmentStatus @default(DRAFT)
+  overall_rating  Decimal?                  @db.Decimal(5, 2)
+  overall_comment String?                   @db.Text
+  achievements    String?                   @db.Text
+  completed_goals String?                   @db.Text
+  strengths       String?                   @db.Text
+  improvement_areas String?                  @db.Text
+  development_recommendations String?         @db.Text
+  promotion_recommendation String?            @db.Text
+  salary_increment_recommendation String?     @db.Text
+  submitted_at    DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  appraisal appraisal               @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  reviewer  users                   @relation("AppraisalAssessmentReviewer", fields: [reviewer_empid], references: [empid], onDelete: Restrict)
+  assigner  users                   @relation("AppraisalAssessmentAssigner", fields: [assigned_by], references: [empid], onDelete: Restrict)
+  ratings   appraisal_kpi_rating[]
+
+  @@unique([appraisal_id, assessment_type, reviewer_empid], map: "appraisal_assessment_assignment_key")
+  @@index([reviewer_empid, status])
+  @@index([assigned_by])
+}
+
+model appraisal_kpi_rating {
+  id                   Int      @id @default(autoincrement())
+  assessment_id        Int
+  kpi_id               Int
+  kpi_name_snapshot    String
+  weight_snapshot      Decimal  @db.Decimal(5, 2)
+  rating               Decimal  @db.Decimal(5, 2)
+  rating_label_snapshot String
+  comment              String?  @db.Text
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  assessment appraisal_assessment @relation(fields: [assessment_id], references: [id], onDelete: Restrict)
+  kpi        appraisal_kpi        @relation(fields: [kpi_id], references: [id], onDelete: Restrict)
+
+  @@unique([assessment_id, kpi_id])
+  @@index([kpi_id])
+}
+
+model appraisal_approval {
+  id          Int                       @id @default(autoincrement())
+  appraisal_id Int
+  actor_empid String
+  decision    AppraisalApprovalDecision
+  stage       Int                       @default(1)
+  stage_name  AppraisalApprovalStage?
+  returned_to AppraisalReturnTarget?
+  comment     String?                   @db.Text
+  acted_at    DateTime                  @default(now())
+
+  appraisal appraisal @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  actor     users     @relation("AppraisalApprovalActor", fields: [actor_empid], references: [empid], onDelete: Restrict)
+
+  @@index([appraisal_id, acted_at])
+  @@index([actor_empid, acted_at])
+}
+
+model appraisal_evidence {
+  id               Int                     @id @default(autoincrement())
+  appraisal_id     Int
+  added_by         String
+  source           AppraisalEvidenceSource
+  source_record_id String?
+  title            String
+  description      String?                  @db.Text
+  storage_key      String?
+  file_name        String?
+  mime_type        String?
+  metadata         Json?
+  createdAt        DateTime                 @default(now())
+
+  appraisal appraisal @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  addedBy   users     @relation("AppraisalEvidenceAdder", fields: [added_by], references: [empid], onDelete: Restrict)
+
+  @@index([appraisal_id, source])
+  @@index([source, source_record_id])
+  @@index([added_by])
+}
+
+model appraisal_pip {
+  id          Int              @id @default(autoincrement())
+  appraisal_id Int             @unique
+  created_by  String
+  start_date  DateTime         @db.Date
+  end_date    DateTime         @db.Date
+  status      AppraisalPipStatus @default(DRAFT)
+  summary     String?          @db.Text
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  appraisal appraisal           @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  creator   users               @relation("AppraisalPipCreator", fields: [created_by], references: [empid], onDelete: Restrict)
+  goals     appraisal_pip_goal[]
+
+  @@index([status, end_date])
+  @@index([created_by])
+}
+
+model appraisal_pip_goal {
+  id          Int                  @id @default(autoincrement())
+  pip_id      Int
+  title       String
+  measure     String               @db.Text
+  due_date    DateTime             @db.Date
+  status      AppraisalPipGoalStatus @default(NOT_STARTED)
+  employee_comment String?         @db.Text
+  reviewer_comment String?         @db.Text
+  sequence    Int                  @default(0)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  pip appraisal_pip @relation(fields: [pip_id], references: [id], onDelete: Restrict)
+
+  @@index([pip_id, sequence])
+  @@index([due_date, status])
+}
+
+model appraisal_audit_log {
+  id          Int                      @id @default(autoincrement())
+  appraisal_id Int
+  actor_empid String
+  action      String
+  old_status  AppraisalWorkflowStatus?
+  new_status  AppraisalWorkflowStatus?
+  details     Json?
+  createdAt   DateTime                 @default(now())
+
+  appraisal appraisal @relation(fields: [appraisal_id], references: [id], onDelete: Restrict)
+  actor     users     @relation("AppraisalAuditActor", fields: [actor_empid], references: [empid], onDelete: Restrict)
+
+  @@index([appraisal_id, createdAt])
+  @@index([actor_empid, createdAt])
+  @@index([action])
 }

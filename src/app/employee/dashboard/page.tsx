@@ -5,7 +5,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "@/lib/compatRouter";
 import Head from "@/lib/compatHead";
 import Image from "next/image";
-import { Clock, Calendar, User, Mail, Briefcase, TrendingUp } from "lucide-react";
+import { Clock, Calendar, User, Mail, Briefcase, TrendingUp, ClipboardList } from "lucide-react";
 import { toast } from "react-toastify";
 import CalendarSection from "@/Components/CalendarSection";
 import { formatLongDate } from "@/utils/dateTime";
@@ -44,7 +44,16 @@ export function EmployeeDashboard({ user: propUser, permissions = [] }: any) {
     return permissions.includes(permission);
   };
   const isAccessEnabled = user?.verified === 'verified' && user?.form_submitted === true;
-
+  console.log('SUPERADMIN DEBUG', {
+  id: user?.id,
+  empid: user?.empid,
+  legacyRole: user?.role,
+  roleId: user?.roleId,
+  rbacRole: user?.rbacRole,
+  rbacRoleType: user?.rbacRole?.type,
+  isSuper: isSuperAdmin(user),
+  permissionsLen: permissions?.length,
+});
   useEffect(() => {
     async function fetchUser() {
       try {
@@ -344,6 +353,47 @@ export function EmployeeDashboard({ user: propUser, permissions = [] }: any) {
                   </div>
                 )}
               </div>
+
+              {can(PERMISSION_KEYS.APPRAISAL_VIEW_OWN) && (
+                <button
+                  type="button"
+                  onClick={() => router.push("/appraisals/dashboard")}
+                  className="mb-6 flex w-full items-center justify-between rounded-xl border border-indigo-100 bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-100">
+                      <TrendingUp className="h-6 w-6 text-indigo-600" />
+                    </div>
+                    <div>
+                      <h2 className="font-semibold text-gray-900">Appraisal Dashboard</h2>
+                      <p className="mt-1 text-sm text-gray-600">
+                        Check your active cycle, deadline, result and acknowledgment status.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-semibold text-indigo-700">Open</span>
+                </button>
+              )}
+              {can(PERMISSION_KEYS.APPRAISAL_VIEW_ASSIGNED) && (
+                <button
+                  type="button"
+                  onClick={() => router.push("/appraisals/manager")}
+                  className="mb-6 flex w-full items-center justify-between rounded-xl border border-emerald-100 bg-white p-5 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100">
+                      <ClipboardList className="h-6 w-6 text-emerald-600" />
+                    </div>
+                    <div>
+                      <h2 className="font-semibold text-gray-900">Team Appraisals</h2>
+                      <p className="mt-1 text-sm text-gray-600">
+                        Review evaluations assigned to you as a manager.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-semibold text-emerald-700">Open</span>
+                </button>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
                 {/* Profile Card */}

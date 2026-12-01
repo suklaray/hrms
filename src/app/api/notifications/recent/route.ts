@@ -56,6 +56,44 @@ export async function GET(req: NextRequest, context?: { params?: Promise<any> })
       orderBy: { created_at: "desc" },
     });
 
+    const appraisalNotifications = await prisma.notifications.findMany({
+      where: {
+        recipient_type: "user",
+        recipient_id: userId,
+        type: "appraisal",
+        is_read: false,
+      },
+      orderBy: { created_at: "desc" },
+      take: 50,
+    });
+
+    appraisalNotifications.forEach((notification) => {
+      let metadata: { url?: string } = {};
+      try {
+        const parsedMetadata = notification.metadata
+          ? JSON.parse(notification.metadata)
+          : null;
+        if (parsedMetadata && typeof parsedMetadata === "object") {
+          metadata = parsedMetadata;
+        }
+      } catch (error) {
+        console.error(`Invalid metadata for notification ${notification.id}:`, error);
+      }
+      notifications.push({
+        id: notification.id,
+        type: "appraisal",
+        status: "pending",
+        priority: 1,
+        title: notification.title,
+        message: notification.message,
+        url: metadata.url || "/appraisals/dashboard",
+        bgColor: "bg-gradient-to-br from-violet-500 via-purple-500 to-indigo-600",
+        borderColor: "border-violet-300/80",
+        autoDismiss: false,
+        timestamp: notification.created_at.toISOString(),
+      });
+    });
+
     pendingRecruitmentVerifications.forEach((notification) => {
       let metadata: { candidateId?: string; url?: string } = {};
       try {

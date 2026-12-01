@@ -62,6 +62,12 @@ async function main() {
   const password = generateRandomPassword();
   const hashedPassword = await bcrypt.hash(password, 10);
   const empid = generateEmpId(name);
+  const company = await prisma.company.findFirst({
+    select: { uid: true },
+  });
+  if (!company) {
+    throw new Error('Create a company before seeding the SUPER_ADMIN account.');
+  }
 
   // Ensure Super Admin role exists in roles table with all permissions from permissions DB table
   const superAdminRole = await ensureSuperAdminRole(prisma);
@@ -75,6 +81,7 @@ async function main() {
       role: 'superadmin',
       roleId: superAdminRole.id,
       empid,
+      company_id: company.uid,
     },
   });
 }

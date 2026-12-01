@@ -45,6 +45,16 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
       return NextResponse.json({ message: 'Email already exists' }, { status: 409 });
     }
 
+    const company = await prisma.company.findFirst({
+      select: { uid: true }
+    });
+    if (!company) {
+      return NextResponse.json(
+        { message: 'Create a company before setting up the SUPER_ADMIN account.' },
+        { status: 400 }
+      );
+    }
+
     // Hash password
     const saltRounds = 12;
     const hashedPassword = await bcrypt.hash(password, saltRounds);
@@ -63,7 +73,8 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
         verified: 'verified',
         form_submitted: true,
         is_active: "ACTIVE",
-        empid: 'SUPER_ADMIN_001'
+        empid: 'SUPER_ADMIN_001',
+        company_id: company.uid,
       },
       select: {
         empid: true,
@@ -85,4 +96,3 @@ export async function POST(req: NextRequest, context?: { params?: Promise<any> }
     return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
   }
 }
-

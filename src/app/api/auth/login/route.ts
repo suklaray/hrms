@@ -50,6 +50,11 @@ export async function POST(req: NextRequest) {
 
     const permissions = await getUserPermissions(user);
     const isSuper = isSuperAdmin(user);
+    const companyId =
+      user.company_id ??
+      (isSuper
+        ? (await prisma.company.findFirst({ select: { uid: true } }))?.uid ?? null
+        : null);
 
     const payload = {
       id: user.id,
@@ -57,11 +62,11 @@ export async function POST(req: NextRequest) {
       name: user.name,
       role: user.role,
       roleId: user.roleId ?? null,
+      companyId,
       email: user.email,
       verified: user.verified,
       form_submitted: hasFormSubmitted,
       isSuperAdmin: isSuper,
-      permissions: Array.from(permissions),
     };
 
     const token = jwt.sign(payload, process.env.JWT_SECRET!, { expiresIn: "12h" });

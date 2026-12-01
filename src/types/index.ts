@@ -6,6 +6,7 @@ export interface AuthUser {
   name: string;
   role: string;
   roleId?: number | null;
+  companyId?: string | null;
   email: string;
   verified?: string;
   form_submitted?: boolean;
@@ -93,4 +94,3 @@ export interface DocumentTemplate {
   render: (values: DocumentRenderValues) => string;
   prefill?: (record: any, user?: any) => Record<string, string>;
 }
-

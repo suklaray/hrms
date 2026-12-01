@@ -69,6 +69,82 @@ export const SIDEBAR_STRUCTURE: SidebarItem[] = [
     ],
   },
   {
+    name: "Performance & Appraisal",
+    icon: ClipboardList,
+    permission: [
+      PERMISSIONS.APPRAISAL.MANAGE_CYCLES,
+      PERMISSIONS.APPRAISAL.MANAGE_TEMPLATES,
+      PERMISSIONS.APPRAISAL.VIEW_ASSIGNED,
+      PERMISSIONS.APPRAISAL.REVIEW_ASSIGNED,
+      PERMISSIONS.APPRAISAL.REVIEW_DEPARTMENT,
+      PERMISSIONS.APPRAISAL.REVIEW_HR,
+      PERMISSIONS.APPRAISAL.FINAL_APPROVE,
+      PERMISSIONS.APPRAISAL.APPROVE,
+      PERMISSIONS.APPRAISAL.VIEW_HISTORY,
+      PERMISSIONS.APPRAISAL.VIEW_OWN,
+      PERMISSIONS.APPRAISAL.SUBMIT_SELF,
+      PERMISSIONS.APPRAISAL.VIEW_REPORTS,
+    ],
+    children: [
+      {
+        title: "Appraisal Dashboard",
+        route: "/appraisals/dashboard",
+        permission: [
+          PERMISSIONS.APPRAISAL.VIEW_OWN,
+          PERMISSIONS.APPRAISAL.VIEW_ASSIGNED,
+          PERMISSIONS.APPRAISAL.VIEW_REPORTS,
+          PERMISSIONS.APPRAISAL.VIEW_HISTORY,
+          PERMISSIONS.APPRAISAL.MANAGE_CYCLES,
+          PERMISSIONS.APPRAISAL.REVIEW_DEPARTMENT,
+          PERMISSIONS.APPRAISAL.REVIEW_HR,
+          PERMISSIONS.APPRAISAL.FINAL_APPROVE,
+          PERMISSIONS.APPRAISAL.APPROVE,
+        ],
+      },
+      {
+        title: "Appraisal Reports",
+        route: "/appraisals/reports",
+        permission: PERMISSIONS.APPRAISAL.VIEW_REPORTS,
+      },
+      {
+        title: "Appraisal Cycles",
+        route: "/appraisals/cycles",
+        permission: PERMISSIONS.APPRAISAL.MANAGE_CYCLES,
+      },
+      {
+        title: "Appraisal Templates",
+        route: "/appraisals/templates",
+        permission: PERMISSIONS.APPRAISAL.MANAGE_TEMPLATES,
+      },
+      {
+        title: "Self Assessment",
+        route: "/employee/appraisals/self",
+        permission: [PERMISSIONS.APPRAISAL.VIEW_OWN, PERMISSIONS.APPRAISAL.SUBMIT_SELF],
+      },
+      {
+        title: "Manager Evaluations",
+        route: "/appraisals/manager",
+        permission: PERMISSIONS.APPRAISAL.VIEW_ASSIGNED,
+      },
+      {
+        title: "Disputed Appraisals",
+        route: "/appraisals/disputed",
+        permission: PERMISSIONS.APPRAISAL.APPRAISAL_VIEW_DISPUTED,
+      },
+      {
+        title: "Appraisal Approvals",
+        route: "/appraisals/approvals",
+        permission: [
+          PERMISSIONS.APPRAISAL.REVIEW_DEPARTMENT,
+          PERMISSIONS.APPRAISAL.REVIEW_HR,
+          PERMISSIONS.APPRAISAL.FINAL_APPROVE,
+          PERMISSIONS.APPRAISAL.APPROVE,
+          PERMISSIONS.APPRAISAL.VIEW_HISTORY,
+        ],
+      },
+    ],
+  },
+  {
     name: "Attendance & Leave",
     icon: Clock,
     permission: [

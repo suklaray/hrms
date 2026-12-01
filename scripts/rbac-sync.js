@@ -77,6 +77,7 @@ const MODULE_DISPLAY_NAMES = {
   compliance: 'Compliance',
   task: 'Task Management',
   report: 'Daily Reports',
+  appraisal: 'Employee Appraisal',
   calendar: 'Calendar',
   customer: 'Customer Connect',
   notification: 'Notifications',
