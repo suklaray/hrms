@@ -1,12 +1,177 @@
 generator client {
-  provider = "prisma-client-js"
-  engineType = "binary"
+  provider      = "prisma-client-js"
+  engineType    = "binary"
   binaryTargets = ["native", "rhel-openssl-1.1.x"]
 }
 
 datasource db {
   provider = "mysql"
   url      = env("DATABASE_URL")
+}
+
+model company {
+  id                  Int     @id @default(autoincrement())
+  uid                 String  @unique @default(cuid())
+  name                String
+  address             String?
+  city                String?
+  state               String?
+  pinCode             String?
+  phone               String
+  email               String
+  website             String?
+  cin                 String  @unique
+  pan                 String  @db.VarChar(50)
+  gstin               String  @db.VarChar(50)
+  epfoEstablishmentId String  @db.VarChar(50)
+  esicEmployerCode    String  @db.VarChar(50)
+
+  payroll_configurations payroll_configuration[]
+  financial_years        financial_year[]
+  salary_structures      salary_structure[]
+  employees              users[]
+  salary_components      salary_component[]
+  payroll                payroll[]
+  fnf_settlements        fnf_settlement[]
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  payroll_periods payroll_period[]
+  roles           Role[]
+  calendar        calendar[]
+}
+
+enum PayrollCurrency {
+  USD
+  EUR
+  GBP
+  INR
+  JPY
+}
+
+enum PayrollCycle {
+  MONTHLY
+  WEEKLY
+  BI_WEEKLY
+}
+
+enum Approval {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+enum PayrollStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum SalaryCalendar {
+  CALENDAR_MONTH
+  FINANCIAL_MONTH
+  CUSTOM
+}
+
+model payroll_configuration {
+  id                     Int             @id @default(autoincrement())
+  uid                    String          @unique @default(cuid())
+  company_id             String
+  payroll_country        String
+  currency               PayrollCurrency
+  payroll_effective_date DateTime
+  payroll_cycle          PayrollCycle
+  working_days           Decimal         @db.Decimal(4, 2)
+  attendance_cut_off     Decimal         @db.Decimal(4, 2)
+  leave_cut_off          String
+  overtime_cut_off       Decimal?        @db.Decimal(4, 2)
+  salary_payment_date    Int
+  financial_year_id      String
+  salary_calendar        SalaryCalendar
+  approval               Approval        @default(PENDING)
+  status                 PayrollStatus
+  remarks                String?
+
+  company        company        @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+  financial_year financial_year @relation(fields: [financial_year_id], references: [uid], onDelete: Restrict)
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  payroll_periods payroll_period[]
+
+  @@index([company_id, financial_year_id])
+  @@index([company_id, status])
+}
+
+enum FinancialYearStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+model financial_year {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  company_id String
+  company    company @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  name       String
+  start_date DateTime            @db.Date
+  end_date   DateTime            @db.Date
+  status     FinancialYearStatus @default(DRAFT)
+
+  lock Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payroll_configurations payroll_configuration[]
+  payroll_periods        payroll_period[]
+  employee_salary_structures employee_salary_structure[]
+  calendar calendar[]
+  @@index([company_id])
+  @@index([company_id, status])
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  PROCESSING
+  UNPROCESSED
+  COMPLETED
+  CLOSED
+}
+
+model payroll_period {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  company_id String
+  company    company @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  financial_year_id String
+  financial_year    financial_year @relation(fields: [financial_year_id], references: [uid], onDelete: Restrict)
+
+  payroll_configuration_id String
+  payroll_configuration    payroll_configuration @relation(fields: [payroll_configuration_id], references: [uid], onDelete: Restrict)
+
+  period_name  String
+  period_start DateTime @db.Date
+  period_end   DateTime @db.Date
+
+  payrolls payroll[]
+
+  salary_payment_date DateTime? @db.Date
+
+  status PayrollPeriodStatus @default(OPEN)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([company_id, period_start, period_end])
+  @@index([company_id])
+  @@index([financial_year_id])
+  @@index([payroll_configuration_id])
 }
 
 model addresses {
@@ -23,28 +188,166 @@ model addresses {
   @@index([employee_id])
 }
 
+enum Status {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
 model attendance {
   id                Int                           @id @default(autoincrement())
+  uid               String?                       @unique @default(cuid())
   empid             String
   check_in          DateTime?
   check_out         DateTime?
   total_hours       Decimal?
   date              DateTime?                     @default(now())
   created_at        DateTime?                     @default(now())
+  calendar_id       Int?
   attendance_status attendance_attendance_status? @default(Absent)
+  status            Status                        @default(PENDING)
+  user              users                         @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
+  regularizations   attendance_regularization[]
+  calendar          calendar? @relation(fields: [calendar_id], references: [id], onDelete: SetNull)
+}
+
+model MonthlySummary {
+  id                 Int      @id @default(autoincrement())
+  uid                String   @unique @default(cuid())
+  empid              String
+  month              Int      @db.SmallInt
+  year               Int      @db.SmallInt
+  total_working_days Int      @default(0)
+  days_worked        Decimal  @default(0.0) @db.Decimal(5, 2)
+  days_absent        Decimal  @default(0.0) @db.Decimal(5, 2)
+  overtime_hours     Decimal  @default(0.0) @db.Decimal(5, 2)
+  weekend            Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user    users   @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([empid, month])
+  @@index([month])
+  @@index([empid])
+  @@map("monthly_summary")
+}
+model calendar_month {
+  id              Int      @id @default(autoincrement())
+  uid             String   @unique @default(cuid())
+
+  month           Int
+  quarter         Int
+
+  calendar_dates  calendar_date[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([month, quarter])
+  @@index([month])
+  @@index([quarter])
+  @@map("calendar_month")
+}
+model calendar_date {
+  id                Int      @id @default(autoincrement())
+  uid               String   @unique @default(cuid())
+
+  date              DateTime @unique @db.Date
+  day               Int
+  weekday           Int
+  weekday_name      String
+  week_of_year      Int
+  is_weekend        Boolean
+
+  calendar_month_id Int
+  calendar_month    calendar_month @relation(fields: [calendar_month_id], references: [id], onDelete: Restrict)
+
+  calendar_rows     calendar[]
+
+  createdAt         DateTime @default(now())
+
+  @@index([calendar_month_id])
+  @@index([is_weekend])
+  @@index([week_of_year])
+  @@map("calendar_date")
+}
+model calendar {
+  id                Int      @id @default(autoincrement())
+  uid               String   @unique @default(cuid())
+
+  company_id        String
+  company           company  @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  calendar_date_id  Int
+  calendar_date     calendar_date @relation(fields: [calendar_date_id], references: [id], onDelete: Restrict)
+
+  year              Int
+
+  financial_year_id String?
+  financial_year    financial_year? @relation(fields: [financial_year_id], references: [uid], onDelete: SetNull)
+
+  event_id          Int?
+  event             calendar_events? @relation(fields: [event_id], references: [id], onDelete: SetNull)
+
+  attendance        attendance[]
+  leave_requests    leave_requests[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([company_id, calendar_date_id])
+  @@index([company_id, year, calendar_date_id])
+  @@index([company_id, financial_year_id])
+  @@index([event_id])
+  @@map("calendar")
+}
+// ─── Audit System ──────────────────────────────────────────────────────────────
+
+enum AuditStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model audit_logs {
-  id                                           Int        @id @default(autoincrement())
-  empid                                        Int?
-  performed_by                                 Int?
-  action                                       String?
-  timestamp                                    DateTime?  @default(now())
-  employees_audit_logs_empidToemployees        employees? @relation("audit_logs_empidToemployees", fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
-  employees_audit_logs_performed_byToemployees employees? @relation("audit_logs_performed_byToemployees", fields: [performed_by], references: [empid], onUpdate: Restrict)
+  id        Int    @id @default(autoincrement())
+  uid       String @unique @default(cuid())
 
-  @@index([empid])
-  @@index([performed_by])
+  // Who performed the action
+  userId    Int?
+  userName  String?
+  userRole  String?
+
+  // What happened
+  module      String
+  action      String
+  targetId    String?
+  description String?
+
+  // Approval / review
+  currentStatus AuditStatus @default(NOT_REQUIRED)
+  oldStatus     String?
+  newStatus     String?
+  reviewComment String?     @db.Text
+  reviewedBy    Int?
+  reviewedAt    DateTime?
+
+  // When
+  createdAt DateTime @default(now())
+
+  // User relation
+  user users? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([module])
+  @@index([action])
+  @@index([currentStatus])
+  @@index([targetId])
+  @@index([createdAt])
+  @@map("audit_log")
 }
 
 model bank_details {
@@ -78,11 +381,41 @@ model candidates {
   form_status           String?            @default("Mail Not Sent")
   status                candidates_status? @default(Waiting)
   verification          Boolean?           @default(false)
+  verified_by           Int?
+  verified_at           DateTime?
   form_submitted        Boolean            @default(false)
-  device_info           String?
+  device_info           String?            @db.Text
   ip_address            String?
   token_expiry          DateTime?
   token_first_used_at   DateTime?
+  ref_no  String?     @unique
+  designation          String?
+  father_name          String?
+  date_of_joining      DateTime?
+  monthly_gross_salary Decimal?  @db.Decimal(12, 2)
+  probation_period     Int?      @default(6)
+  notice_period        Int?      @default(15)
+  department           String?
+  reporting_to         String?
+  work_hours           String?
+  offer_letter_html String?            @db.LongText
+  offer_letter_sent Boolean            @default(false)
+  offer_letter_status String            @default("DRAFT") @db.VarChar(20)
+  offer_letter_submitted_by String?     @db.VarChar(191)
+  offer_letter_submitted_at DateTime?   @db.DateTime(3)
+  offer_letter_approved_by String?      @db.VarChar(191)
+  offer_letter_approved_at DateTime?    @db.DateTime(3)
+  offer_letter_rejected_by String?      @db.VarChar(191)
+  offer_letter_rejected_at DateTime?    @db.DateTime(3)
+  offer_letter_rejection_reason String? @db.Text
+  hr_signatory_empid  String?
+  hr_signatory        users? @relation("CandidateHRSignatory", fields: [hr_signatory_empid], references: [empid], onDelete: SetNull, onUpdate: Cascade)
+  parsed_resume_id  Int?               @unique
+  parsed_resume     parsed_resumes?    @relation(fields: [parsed_resume_id], references: [id])
+  verified_by_user users?             @relation("CandidateVerifier", fields: [verified_by], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  candidate_details candidate_details?
+
+  @@index([verified_by])
 }
 
 model compliance_documents {
@@ -104,10 +437,18 @@ model compliance_status {
   employees      employees                         @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
 }
 
+enum EmployeeExitApprovalStatus {
+  PENDING
+  REJECTED
+  APPROVED
+}
+
 model employees {
   empid                                         Int                    @id @default(autoincrement())
   candidate_id                                  String?
-  main_employee_id                              String?                // Same as users.empid
+  main_employee_id                              String? // Same as users.empid
+  user_empid                                    String?                @unique
+  user                                          users?                 @relation(fields: [user_empid], references: [empid], onDelete: SetNull, onUpdate: Cascade)
   name                                          String?
   email                                         String?                @unique(map: "employees_email_unique")
   contact_no                                    String?
@@ -126,9 +467,22 @@ model employees {
   aadhar_number                                 String?
   pan_number                                    String?
   highest_qualification                         String?
+  isExit                                        Boolean                @default(false) @map("is_exit")
+  exitDate                                      DateTime?              @map("exit_date")
+  exitReason                                    String?                @map("exit_reason")
+  exitApprovalStatus                            EmployeeExitApprovalStatus? @map("exit_approval_status")
+  exitRequestedBy                               String?                @map("exit_requested_by")
+  exitRequestedAt                               DateTime?              @map("exit_requested_at") @db.DateTime(3)
+  exitApprovedBy                                String?                @map("exit_approved_by")
+  exitApprovedAt                                DateTime?              @map("exit_approved_at") @db.DateTime(3)
+  exitRejectedBy                                String?                @map("exit_rejected_by")
+  exitRejectedAt                                DateTime?              @map("exit_rejected_at") @db.DateTime(3)
+  exitRejectionReason                            String?                @map("exit_rejection_reason") @db.Text
+  experience_letter_html                        String?                @map("experience_letter_html") @db.LongText
+  experience_letter_ref_no                      String?                @map("experience_letter_ref_no")
+  experience_letter_date                        DateTime?              @map("experience_letter_date") @db.DateTime(3)   
+  experience_letter_sent_at                     DateTime?              @map("experience_letter_sent_at") @db.DateTime(3)  
   addresses                                     addresses[]
-  audit_logs_audit_logs_empidToemployees        audit_logs[]           @relation("audit_logs_empidToemployees")
-  audit_logs_audit_logs_performed_byToemployees audit_logs[]           @relation("audit_logs_performed_byToemployees")
   bank_details                                  bank_details[]
   compliance_documents                          compliance_documents[]
   compliance_status                             compliance_status?
@@ -137,44 +491,46 @@ model employees {
 }
 
 model candidate_details {
-  id                                            Int                    @id @default(autoincrement())
-  candidate_id                                  String?
-  name                                          String?
-  email                                         String?                @unique(map: "candidates_unique_email")
-  contact_no                                    String?
-  password                                      String?
-  gender                                        String?
-  dob                                           DateTime?
-  aadhar_card                                   String?
-  pan_card                                      String?
-  education_certificates                        String?
-  resume                                        String?
-  experience_certificate                        String?
-  profile_photo                                 String?
-  aadhar_number                                 String?
-  pan_number                                    String?
-  highest_qualification                         String?
-  addresses                                     candidates_addresses[]
-  bank_details                                  candidates_bank_details[]
-  created_at                                    DateTime?              @default(now())
+  id                     Int                       @id @default(autoincrement())
+  candidate_id           String?
+  name                   String?
+  email                  String?                   @unique(map: "candidates_unique_email")
+  contact_no             String?
+  password               String?
+  gender                 String?
+  dob                    DateTime?
+  aadhar_card            String?
+  pan_card               String?
+  education_certificates String?
+  resume                 String?
+  experience_certificate String?
+  profile_photo          String?
+  aadhar_number          String?
+  pan_number             String?
+  highest_qualification  String?
+  addresses              candidates_addresses[]
+  bank_details           candidates_bank_details[]
+  created_at             DateTime?                 @default(now())
+  candidates_table_id    Int?                      @unique
+  candidate              candidates?               @relation(fields: [candidates_table_id], references: [id])
 }
 
 model candidates_addresses {
-  id                    Int       @id @default(autoincrement())
-  candidate_id          Int
-  address_line1         String
-  address_line2         String?
-  city                  String
-  state                 String
-  country               String
-  pincode               String
-  candidate_details     candidate_details @relation(fields: [candidate_id], references: [id])
+  id                Int               @id @default(autoincrement())
+  candidate_id      Int
+  address_line1     String
+  address_line2     String?
+  city              String
+  state             String
+  country           String
+  pincode           String
+  candidate_details candidate_details @relation(fields: [candidate_id], references: [id])
 
   @@index([candidate_id])
 }
 
 model candidates_bank_details {
-  id                  Int       @id @default(autoincrement())
+  id                  Int               @id @default(autoincrement())
   candidate_id        Int
   account_holder_name String
   bank_name           String
@@ -182,17 +538,19 @@ model candidates_bank_details {
   account_number      String
   ifsc_code           String
   checkbook_document  String?
-  candidate_details           candidate_details @relation(fields: [candidate_id], references: [id])
+  candidate_details   candidate_details @relation(fields: [candidate_id], references: [id])
 
   @@index([candidate_id])
 }
 
 model leave_types {
   id             Int              @id @default(autoincrement())
+  uid            String?          @unique @default(cuid())
   max_days       Int
   paid           Boolean?         @default(true)
   type_name      String
   leave_balances leave_balances[]
+  leave_requests leave_requests[]
 }
 
 model leave_balances {
@@ -210,37 +568,44 @@ model leave_balances {
 }
 
 model leave_requests {
-  id         Int                    @id @default(autoincrement())
-  empid      String
-  from_date  DateTime
-  to_date    DateTime
-  reason     String?
-  applied_at DateTime?              @default(now())
-  attachment String?
-  leave_type String
-  name       String
-  status     leave_requests_status? @default(Pending)
-  resoan_to_reject String? @db.VarChar(255)
-  reason_to_cancel String? @db.VarChar(255)
-  users      users                  @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
+  id               Int                    @id @default(autoincrement())
+  uid              String?                @unique @default(cuid())
+  empid            String
+  from_date        DateTime
+  to_date          DateTime
+  reason           String?
+  applied_at       DateTime?              @default(now())
+  attachment       String?
+  leave_type       String
+  leave_type_id    Int?
+  name             String
+  status           leave_requests_status? @default(Pending)
+  resoan_to_reject String?                @db.VarChar(255)
+  reason_to_cancel String?                @db.VarChar(255)
+  calendar_id      Int?
+  users            users                  @relation(fields: [empid], references: [empid], onDelete: Cascade, onUpdate: Restrict)
+  leave_types      leave_types?           @relation(fields: [leave_type_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  calendar         calendar? @relation(fields: [calendar_id], references: [id], onDelete: SetNull)
 
   @@index([empid])
+  @@index([leave_type_id])
 }
 
 model attendance_regularization {
-  id                Int                                @id @default(autoincrement())
-  attendance_id     Int?
-  empid             String
-  attendance_date   DateTime
-  check_in_time     DateTime
+  id                 Int                              @id @default(autoincrement())
+  attendance_id      Int?
+  empid              String
+  attendance_date    DateTime
+  check_in_time      DateTime
   requested_checkout DateTime
-  reason            String                             @db.VarChar(500)
-  status            attendance_regularization_status   @default(PENDING)
-  reviewed_by       String?
-  reviewed_at       DateTime?
-  rejection_reason  String?                            @db.VarChar(500)
-  created_at        DateTime                           @default(now())
-  users             users                              @relation(fields: [empid], references: [empid], onDelete: Cascade)
+  reason             String                           @db.VarChar(500)
+  status             attendance_regularization_status @default(PENDING)
+  reviewed_by        String?
+  reviewed_at        DateTime?
+  rejection_reason   String?                          @db.VarChar(500)
+  created_at         DateTime                         @default(now())
+  users              users                            @relation(fields: [empid], references: [empid], onDelete: Cascade)
+  attendance         attendance? @relation(fields: [attendance_id], references: [id], onDelete: SetNull)
 
   @@index([empid])
   @@index([attendance_id])
@@ -248,65 +613,188 @@ model attendance_regularization {
 }
 
 model users {
-  id               Int                      @id @default(autoincrement())
-  empid            String                   @unique
-  name             String
-  email            String                   @unique
-  contact_number   String?
-  password         String
-  position         String?
-  date_of_joining  DateTime?
-  status           String?                  @default("Active")
-  experience       Int?
-  profile_photo    String?
-  created_at       DateTime?                @default(now())
-  role             users_role               @default(employee)
-  verified         users_verified?          @default(not_verified)
-  form_submitted   Boolean                  @default(false)
-  resetToken       String?
-  resetTokenExpiry DateTime?                @db.Timestamp(6)
-  employee_type    employees_employee_type? @default(Full_time)
-  candidate_id     String?
-  duration_months  Int?
-  leave_balances   leave_balances[]
-  leave_requests   leave_requests[]
-  payroll          payroll[]
-  createdTasks     tasks[]                  @relation("TaskCreator")
-  assignedTasks    tasks[]                  @relation("TaskAssignee")
-  positions        positions[]
-  daily_work_reports daily_work_reports[]
-  resubmissionRequests document_resubmission_requests[] @relation("ResubmissionEmployee")
-  requestedResubmissions document_resubmission_requests[] @relation("ResubmissionRequestor")
-  attendance_regularization attendance_regularization[]
+  id                         Int                              @id @default(autoincrement())
+  uid                        String?                          @unique @default(cuid())
+  empid                      String                           @unique
+  name                       String
+  email                      String                           @unique
+  contact_number             String?
+  password                   String
+  position                   String?
+  date_of_joining            DateTime?
+  status                     String?                          @default("Active")
+  is_active                  UserActiveStatus                 @default(ACTIVE)
+  experience                 Int?
+  profile_photo              String?
+  created_at                 DateTime?                        @default(now())
+  roleId                     Int?
+  role                       users_role                       @default(employee)
+  verified                   users_verified?                  @default(not_verified)
+  form_submitted             Boolean                          @default(false)
+  resetToken                 String?
+  resetTokenExpiry           DateTime?                        @db.Timestamp(6)
+  employee_type              employees_employee_type?         @default(Full_time)
+  candidate_id               String?
+  duration_months            Int?
+  company_id                 String?
+  company                    company?                         @relation(fields: [company_id], references: [uid], onDelete: SetNull)
+  rbacRole                   Role?                            @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  leave_balances             leave_balances[]
+  leave_requests             leave_requests[]
+  payroll                    payroll[]
+  fnf_settlements            fnf_settlement[]
+  employee_salary_structures employee_salary_structure[]
+  createdTasks               tasks[]                          @relation("TaskCreator")
+  assignedTasks              tasks[]                          @relation("TaskAssignee")
+  verifiedCandidates         candidates[]                     @relation("CandidateVerifier")
+  positions                  positions[]
+  daily_work_reports         daily_work_reports[]
+  resubmissionRequests       document_resubmission_requests[] @relation("ResubmissionEmployee")
+  requestedResubmissions     document_resubmission_requests[] @relation("ResubmissionRequestor")
+  attendance_regularization  attendance_regularization[]
+  sessions                   session[]
+  attendance       attendance[]
+  monthlySummaries MonthlySummary[]
+  employeeProfile  employees?
+  departments                departments[]
+  calendar_event_visibility visible_to[]
+  signedCandidates candidates[] @relation("CandidateHRSignatory")
+  audit_logs                 audit_logs[]
+  hiring_managed_jobs job_descriptions[] @relation("JobDescriptionHiringManager")
+  @@index([roleId])
+  @@index([company_id])
+}
+
+model session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       Int
+  expiresAt    DateTime
+  lastActivity DateTime @default(now())
+  createdAt    DateTime @default(now())
+  user         users    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model payroll {
-  id                Int       @id @default(autoincrement())
-  empid             String?
-  month             String?
-  year              Int?
-  basic_salary      Decimal?
-  hra               Decimal?
-  bonus             Decimal?  @default(0.00)
-  da                Decimal?
-  allowances        Decimal?
-  deductions        Decimal?
-  net_pay           Decimal?
-  generated_on      DateTime? @default(now())
-  payslip_pdf       String?
-  payslip_status    payslip_status?    @default(pending)
-  pf                Decimal?  @default(0.00)
-  ptax              Decimal?  @default(0.00)
-  esic              Decimal?  @default(0.00)
-  allowance_details String?
-  deduction_details String?
-  users             users?    @relation(fields: [empid], references: [empid], onDelete: Restrict, onUpdate: Restrict)
+  id                Int             @id @default(autoincrement())
+  uid               String?         @unique @default(cuid())
+  empid             String
+  users             users           @relation(fields: [empid], references: [empid], onDelete: Restrict, onUpdate: Restrict)
+  company_id        String
+  company           company         @relation(fields: [company_id], references: [uid], onDelete: Restrict)
 
+  period_name       String
+  period_id         String
+  period            payroll_period @relation(fields: [period_id], references: [uid], onDelete: Cascade)
+
+  gross_salary      Decimal         @db.Decimal(10, 2)
+  total_deduction   Decimal         @db.Decimal(10, 2)
+  net_salary        Decimal         @db.Decimal(10, 2)
+
+  total_working_days Int @default(0)
+  days_worked Int @default(0)
+  days_absent Int @default(0)
+  overtime_hours Int @default(0)
+  overtime_rate_perhour Decimal @default(0)
+  bonus_amount Decimal @default(0)
+  
+  weekend Int @default(0)
+
+  salary_payment_date DateTime @default(now())
+  total_payable_amount Decimal @default(0)
+  status payslipStatus @default(PENDING)
+  generated_at DateTime @default(now())
+  payslip_url String?
+
+  callback_status String? @default("NONE")
+  callback_reason String? @db.Text
+  callback_rejection_note String? @db.Text
+  rejection_note String? @db.Text
+  callback_requested_by String?
+  callback_requested_at DateTime?
+  callback_reviewed_by String?
+  callback_reviewed_at DateTime?
+
+  components payroll_components[]
+  
+  @@unique([period_id, empid])
   @@index([empid])
+  @@index([company_id])
 }
-enum payslip_status {
-  pending
-  generated
+
+enum payslipStatus {
+  PENDING
+  DRAFT
+  GENERATED
+  INITIATED
+  DISBURSED
+  REJECTED
+}
+
+enum fnfSettlementStatus {
+  GENERATED
+  INITIATED
+  DISBURSED
+  REJECTED
+}
+
+model fnf_settlement {
+  id                    Int                 @id @default(autoincrement())
+  uid                   String              @unique @default(cuid())
+  empid                 String
+  employee              users               @relation(fields: [empid], references: [empid], onDelete: Restrict, onUpdate: Restrict)
+  company_id            String
+  company               company             @relation(fields: [company_id], references: [uid], onDelete: Restrict)
+  status                fnfSettlementStatus @default(GENERATED)
+  exit_date             DateTime            @db.Date
+  salary_payable        Decimal             @db.Decimal(12, 2)
+  past_salary_arrears   Decimal             @db.Decimal(12, 2)
+  overtime_hours        Decimal             @db.Decimal(8, 2)
+  overtime_rate_perhour Decimal             @db.Decimal(12, 2)
+  overtime_amount       Decimal             @db.Decimal(12, 2)
+  gross_amount          Decimal             @db.Decimal(12, 2)
+  total_deduction       Decimal             @db.Decimal(12, 2) @default(0)
+  net_amount            Decimal             @db.Decimal(12, 2)
+  settlement_data       Json
+  document_html         String?             @db.LongText
+  included_payroll_uids Json
+  transaction_details   String?             @db.VarChar(500)
+  rejection_note        String?             @db.Text
+  generated_by          String?
+  generated_at          DateTime            @default(now())
+  initiated_by          String?
+  initiated_at          DateTime?
+  disbursed_by          String?
+  disbursed_at          DateTime?
+  rejected_by           String?
+  rejected_at           DateTime?
+
+  @@unique([empid])
+  @@index([company_id, status])
+  @@map("fnf_settlements")
+}
+
+model payroll_components {
+  id                  Int             @id @default(autoincrement())
+  payroll_id          String
+  component_name      String
+  component_code      String
+  component_formulla  String
+  component_ammount   Decimal         @db.Decimal(10, 2)
+  component_type      component_type 
+  payroll             payroll         @relation(fields: [payroll_id], references: [uid], onDelete: Cascade)
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @default(now())
+  
+  @@index([payroll_id])
+}
+
+enum component_type {
+  EARNING
+  DEDUCTION
 }
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
@@ -340,8 +828,24 @@ model calendar_events {
   created_by  String
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
+  calendar_day calendar[]
+  visibility visible_to[]
 }
+model visible_to{
 
+  id          Int      @id @default(autoincrement())
+  event_id    Int
+  empid       String
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  calendar_event calendar_events @relation(fields: [event_id], references: [id], onDelete: Cascade)
+  user  users @relation(fields:[empid], references:[empid], onDelete:Cascade)
+
+  @@unique([event_id, empid])
+  @@index([event_id])
+  @@index([empid])
+}
 model contact_submissions {
   id         Int       @id @default(autoincrement())
   name       String
@@ -367,7 +871,7 @@ model assistant_learning {
 model tasks {
   id          Int      @id @default(autoincrement())
   title       String
-  description String? @db.VarChar(500)
+  description String?  @db.VarChar(500)
   assigned_to String
   assigned_by String
   deadline    DateTime
@@ -386,7 +890,8 @@ model positions {
   created_by    String
   created_at    DateTime @default(now())
   users         users    @relation(fields: [created_by], references: [empid])
-
+  department_id Int?
+  department    departments? @relation(fields: [department_id], references: [id], onDelete: SetNull)
   @@index([created_by])
 }
 
@@ -406,16 +911,16 @@ model daily_work_reports {
 }
 
 model document_resubmission_requests {
-  id               Int      @id @default(autoincrement())
-  employee_empid   String
-  document_type    String
-  requested_by     String
-  reason           String?
-  status           String   @default("pending")
-  created_at       DateTime @default(now())
-  completed_at     DateTime?
-  employee         users    @relation("ResubmissionEmployee", fields: [employee_empid], references: [empid], onDelete: Cascade)
-  requestor        users    @relation("ResubmissionRequestor", fields: [requested_by], references: [empid], onDelete: Cascade)
+  id             Int       @id @default(autoincrement())
+  employee_empid String
+  document_type  String
+  requested_by   String
+  reason         String?
+  status         String    @default("pending")
+  created_at     DateTime  @default(now())
+  completed_at   DateTime?
+  employee       users     @relation("ResubmissionEmployee", fields: [employee_empid], references: [empid], onDelete: Cascade)
+  requestor      users     @relation("ResubmissionRequestor", fields: [requested_by], references: [empid], onDelete: Cascade)
 
   @@index([employee_empid])
   @@index([requested_by])
@@ -423,8 +928,8 @@ model document_resubmission_requests {
 
 model notifications {
   id             Int      @id @default(autoincrement())
-  recipient_type String   // 'user' or 'role'
-  recipient_id   String   // empid for user, role name for role
+  recipient_type String // 'user' or 'role'
+  recipient_id   String // empid for user, role name for role
   title          String
   message        String   @db.Text
   type           String?
@@ -434,6 +939,65 @@ model notifications {
 
   @@index([recipient_type, recipient_id])
   @@index([created_at])
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique
+  description String?
+  type        RoleType         @default(CUSTOM)
+  status      RoleStatus       @default(ACTIVE)
+  companyId   String?          @map("company_id")
+  company     company?         @relation(fields: [companyId], references: [uid], onDelete: SetNull)
+  parentId    Int?
+  parent      Role?            @relation("RoleHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Role[]           @relation("RoleHierarchy")
+  users       users[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([parentId])
+  @@index([companyId])
+  @@map("roles")
+}
+
+enum RoleType {
+  SUPER_ADMIN
+  CUSTOM
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  key         String           @unique
+  name        String?
+  description String?
+  category    String           @default("General")
+  module      String?
+  action      String?
+  isSystem    Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @default(now()) @updatedAt
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
 }
 
 enum attendance_regularization_status {
@@ -473,7 +1037,6 @@ enum candidates_status {
   Document_Submitted @map("Document Submitted")
   Selected
   Rejected
-  
 }
 
 enum users_role {
@@ -493,4 +1056,431 @@ enum employees_employee_type {
   Full_time  @map("Full-time")
   Intern
   Contractor
+}
+
+enum SalaryComponentType {
+  EARNING
+  DEDUCTION
+}
+
+enum SalaryCalculationType {
+  FIXED
+  PERCENTAGE
+  FORMULA
+}
+
+enum UserActiveStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model salary_component {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  company_id String
+  company    company @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  name             String
+  code             String
+  type             SalaryComponentType
+  calculation_type SalaryCalculationType
+
+  taxable   Boolean @default(false)
+  statutory Boolean @default(false)
+  active    Boolean @default(true)
+  formula   String? @db.VarChar(255)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  structureComponents     employee_salary_structure_component[] @relation("StructureComponent")
+  baseStructureComponents employee_salary_structure_component[] @relation("BaseComponent")
+  employeeComponents      employee_salary_component[]
+
+  @@unique([company_id, code])
+  @@index([company_id])
+}
+
+enum SalaryStructureStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model salary_structure {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  company_id String
+  company    company @relation(fields: [company_id], references: [uid], onDelete: Cascade)
+
+  name        String
+  code        String
+  description String?
+
+  status SalaryStructureStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  components               employee_salary_structure_component[]
+  employeeSalaryStructures employee_salary_structure[]
+
+  @@unique([company_id, code])
+  @@index([company_id])
+}
+
+model employee_salary_structure_component {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  salary_structure_id Int
+  salaryStructure     salary_structure @relation(fields: [salary_structure_id], references: [id], onDelete: Cascade)
+
+  salary_component_id Int
+  salaryComponent     salary_component @relation("StructureComponent", fields: [salary_component_id], references: [id], onDelete: Restrict)
+
+  calculation_type SalaryCalculationType
+  value            Decimal               @db.Decimal(12, 2)
+
+  base_component_id Int?
+  baseComponent     salary_component? @relation("BaseComponent", fields: [base_component_id], references: [id], onDelete: Restrict)
+
+  sequence Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([salary_structure_id, salary_component_id])
+  @@index([salary_structure_id])
+  @@index([salary_component_id])
+  @@index([base_component_id])
+}
+
+enum EmployeeSalaryStatus {
+  ACTIVE
+  INACTIVE
+  CLOSED
+}
+
+model employee_salary_structure {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  employee_id String
+  employee    users  @relation(fields: [employee_id], references: [empid], onDelete: Cascade)
+
+  salary_structure_id String
+  salaryStructure     salary_structure @relation(fields: [salary_structure_id], references: [uid], onDelete: Restrict)
+
+  financial_year_id String
+  financialYear     financial_year  @relation(fields: [financial_year_id], references: [uid], onDelete: Cascade)
+
+  status EmployeeSalaryStatus @default(ACTIVE)
+
+  remarks String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  components employee_salary_component[]
+
+  @@index([employee_id])
+  @@index([salary_structure_id])
+  @@index([financial_year_id])
+  @@index([status])
+}
+
+model employee_salary_component {
+  id  Int    @id @default(autoincrement())
+  uid String @unique @default(cuid())
+
+  employee_salary_structure_id Int
+  employeeSalaryStructure      employee_salary_structure @relation(fields: [employee_salary_structure_id], references: [id], onDelete: Cascade)
+
+  salary_component_id Int
+  salaryComponent     salary_component @relation(fields: [salary_component_id], references: [id], onDelete: Restrict)
+
+  amount Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employee_salary_structure_id, salary_component_id])
+  @@index([employee_salary_structure_id])
+  @@index([salary_component_id])
+}
+
+model parsed_resumes {
+  id               Int     @id @default(autoincrement())
+  uid              String  @unique @default(uuid())
+  // Personal
+  full_name        String?
+  email            String?
+  mobile_number    String?
+  alternate_phone  String?
+  current_address  String?
+  city             String?
+  state            String?
+  country          String?
+  linkedin_profile String?
+  portfolio_url    String?
+  github_url       String?
+
+  // Professional
+  career_objective     String? @db.Text
+  professional_summary String? @db.Text
+
+  // Structured JSON fields
+  work_experience         Json?
+  education               Json?
+  technical_skills        Json?
+  soft_skills             Json?
+  certifications          Json?
+  languages_known         Json?
+  projects                Json?
+  awards_and_achievements Json?
+  publications            Json?
+  training                Json?
+
+  // Additional info
+  notice_period      String?
+  current_salary     String?
+  expected_salary    String?
+  preferred_location String?
+  resume_file_path   String?
+  original_file_name String?
+  resume_mime_type   String?
+  resume_file_size   Int?
+
+  // Parser processing metadata
+  parsing_status     String?  @default("PROCESSING")
+  parser_version     String?
+  ai_model           String?
+  application_status String   @default("Waiting")
+  rejection_reason   String?  @db.VarChar(500)
+  approval_status    String   @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | REJECTED
+  approved_by        String?
+  approved_at        DateTime?
+  approval_comment   String?  @db.VarChar(1000)
+
+  // Pending interview schedule (set by recruiter, cleared after HM decision)
+  pending_interview_date      DateTime?
+  pending_interview_time_from String?
+  pending_interview_time_to   String?
+  interview_schedule_status        String?  @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | REJECTED
+  schedule_rejection_reason         String?  @db.VarChar(500)
+  parsing_error      String?  @db.Text
+  parsed_at          DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  //
+  job_description_id Int?
+  matching_score     Decimal? @db.Decimal(5, 2)
+
+  job_description job_descriptions? @relation(fields: [job_description_id], references: [id], onDelete: SetNull)
+
+  candidate candidates?
+  candidate_job_matches candidate_job_matches[]
+
+  @@index([job_description_id])
+}
+
+model job_descriptions {
+  id                Int                       @id @default(autoincrement())
+  uid               String                    @unique @default(uuid())
+  title             String
+  department        String 
+  employment_type   String
+  work_mode         String
+  location          String
+  openings          Int
+  experience        String
+  education         String
+  required_skills   String                    @db.Text
+  preferred_skills  String?                   @db.Text
+  responsibilities  String                    @db.Text
+  summary           String                    @db.Text
+  salary_min        String?
+  salary_max        String?
+  benefits          String?                   @db.Text
+  deadline          DateTime
+  hiring_manager    String?
+  hiring_manager_id String?
+  hiring_manager_user users?                     @relation("JobDescriptionHiringManager", fields: [hiring_manager_id], references: [empid], onDelete: SetNull, onUpdate: Cascade)
+  interview_process String?                   @db.Text
+  keywords          String?
+  status            String                    @default("Draft")
+  approval_status   String                    @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | REJECTED
+  approved_by       String?
+  approved_at       DateTime?
+  approval_comment  String?                   @db.VarChar(1000)
+  created_by        String?
+  created_at        DateTime                  @default(now())
+  updated_at        DateTime                  @updatedAt
+  analysis          job_description_analysis?
+  parsed_resumes    parsed_resumes[]
+  candidate_job_matches candidate_job_matches[]
+  @@index([hiring_manager_id])
+}
+
+model job_description_analysis {
+  id                 Int    @id @default(autoincrement())
+  uid                String @unique @default(uuid())
+  job_description_id Int    @unique
+
+  // Job Information
+  job_title           String?
+  department          String?
+  employment_type     String?
+  work_mode           String?
+  location            String?
+  experience_required String?
+  education           String?
+  salary_min          String?
+  salary_max          String?
+  openings            Int?
+
+  // Skills
+  mandatory_skills Json?
+  preferred_skills Json?
+  soft_skills      Json?
+
+  // Keywords
+  technical_keywords  Json?
+  functional_keywords Json?
+  industry_keywords   Json?
+  role_keywords       Json?
+
+  // Experience
+  minimum_experience  String?
+  maximum_experience  String?
+  industry_experience Json?
+  domain_expertise    Json?
+
+  // Education
+  degree                   Json?
+  stream                   Json?
+  certifications           Json?
+  mandatory_certifications Json?
+  preferred_certifications Json?
+
+  // Responsibilities
+  primary_responsibilities    Json?
+  secondary_responsibilities  Json?
+  leadership_responsibilities Json?
+
+  // Quality
+  quality_score Int?
+
+  completeness_score Int?
+  readability_score  Int?
+  ats_score          Int?
+  bias_free_score    Int?
+  keyword_score      Int?
+
+  // Missing information
+  missing_information Json?
+
+  // Bias
+  bias_detected         Boolean @default(false)
+  bias_details          Json?
+  inclusive_suggestions Json?
+
+  // ATS
+  ats_suggestions Json?
+
+  // Matching
+  required_skills_weight Int?
+  experience_weight      Int?
+  education_weight       Int?
+  certification_weight   Int?
+
+  matching_criteria Json?
+
+  // AI metadata
+  analysis_status  String   @default("PENDING")
+  confidence_score Decimal? @db.Decimal(5, 2)
+  ai_model         String?
+  analysis_error   String?  @db.Text
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  job_description job_descriptions @relation(fields: [job_description_id], references: [id], onDelete: Cascade)
+
+  @@index([analysis_status])
+}
+
+model departments {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  description String?
+  created_by  String
+  created_at  DateTime    @default(now())
+  users       users       @relation(fields: [created_by], references: [empid])
+  positions   positions[]
+
+  @@index([created_by])
+}
+
+model candidate_job_matches {
+  id                 Int      @id @default(autoincrement())
+  uid                String   @unique @default(uuid())
+
+  job_description_id Int
+  parsed_resume_id   Int
+
+  job_description job_descriptions @relation(fields: [job_description_id], references: [id], onDelete: Cascade)
+
+  parsed_resume parsed_resumes @relation(fields: [parsed_resume_id], references: [id], onDelete: Cascade)
+
+  // AI comparison scores
+  ai_match_score   Decimal? @db.Decimal(5, 2)
+  ai_overall_score Decimal? @db.Decimal(5, 2)
+  final_score      Decimal? @db.Decimal(5, 2)
+
+  // Individual criteria scores
+  skills_score        Decimal? @db.Decimal(5, 2)
+  experience_score    Decimal? @db.Decimal(5, 2)
+  education_score     Decimal? @db.Decimal(5, 2)
+  keyword_score       Decimal? @db.Decimal(5, 2)
+  certification_score Decimal? @db.Decimal(5, 2)
+  project_score       Decimal? @db.Decimal(5, 2)
+  location_score      Decimal? @db.Decimal(5, 2)
+  salary_score        Decimal? @db.Decimal(5, 2)
+  notice_period_score Decimal? @db.Decimal(5, 2)
+
+  // Detailed comparison
+  score_breakdown Json?
+
+  // AI explanation
+  ai_recommendation String? @db.Text
+
+  // Recruiter review
+  recruiter_decision          String?
+  recruiter_note              String?  @db.Text
+  recruiter_selected_criteria Json?
+  recruiter_reviewed_at       DateTime?
+
+  // Processing
+  processing_status String @default("PENDING")
+  processing_error  String? @db.Text
+
+  // AI information
+  model_name     String?
+  model_version  String?
+  scoring_version String?
+
+  evaluated_at DateTime?
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  // One comparison per resume + JD
+  @@unique([job_description_id, parsed_resume_id])
+
+  @@index([job_description_id])
+  @@index([parsed_resume_id])
+  @@index([job_description_id, final_score])
+  @@index([job_description_id, processing_status])
 }
